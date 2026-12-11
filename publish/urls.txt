@@ -1,0 +1,6 @@
+hero.png https://cdn.modrinth.com/data/J1gNPZfd/images/8418b296259177fc7e1375226e84aed7bd3fd5a2.png
+h_pocket.png https://cdn.modrinth.com/data/J1gNPZfd/images/d1302b0f990e02157604c97aed1a3ff48de4bae3.png
+h_world.png https://cdn.modrinth.com/data/J1gNPZfd/images/0f72ff072d263cdb6db1208b72a26b20329dd6da.png
+h_keys.png https://cdn.modrinth.com/data/J1gNPZfd/images/fe98500aabf4abd1c07cbc03079774de0847dad6.png
+h_compat.png https://cdn.modrinth.com/data/J1gNPZfd/images/66c1e0e6dac735d81eddc91a60ed4c4db6a1bb18.png
+h_faq.png https://cdn.modrinth.com/data/J1gNPZfd/images/83b8f5fa6d987ea61fcf19c9653a9e0aba28a394.png

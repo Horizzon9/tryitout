@@ -35,13 +35,12 @@ hs_err_pid*
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
 
-# Local notes, release assets and helper scripts (not part of the source)
-AI_MEMORY.md
-CLAUDE.md
-AGENTS.md
+# Local tool settings
 .claude/
-publish/
-tools/
+__pycache__/
+
+# Release jars are kept in the (private) repo
+!publish/**/*.jar
 
 # Copies of LICENSE that only exist to be packed into the jars
 */src/main/resources/LICENSE_tryitout
