@@ -45,4 +45,14 @@ class BoundaryRuleTest {
         assertFalse(BoundaryRule.isRealDimension("a:b:c"));
         assertFalse(BoundaryRule.isRealDimension("hello world:x"));
     }
+
+    @Test
+    void aModLinkCrossesOnlyWithExactlyOneEndInTheTestWorld() {
+        assertTrue(BoundaryRule.linkCrosses(BoundaryRule.TEST_DIMENSION, "minecraft:overworld"));
+        assertTrue(BoundaryRule.linkCrosses("minecraft:the_nether", BoundaryRule.TEST_DIMENSION));
+        assertFalse(BoundaryRule.linkCrosses(BoundaryRule.TEST_DIMENSION, BoundaryRule.TEST_DIMENSION));
+        assertFalse(BoundaryRule.linkCrosses("minecraft:overworld", "minecraft:the_nether"));
+        assertFalse(BoundaryRule.linkCrosses(null, BoundaryRule.TEST_DIMENSION));
+        assertFalse(BoundaryRule.linkCrosses(BoundaryRule.TEST_DIMENSION, null));
+    }
 }

@@ -22,6 +22,14 @@ public final class BoundaryRule {
     }
 
     /**
+     * Whether a mod's own link (a binding, a partner block, a player it reaches) from one dimension to another crosses
+     * the test world border: exactly one end is the test dimension. Unknown ends ({@code null}) never count.
+     */
+    public static boolean linkCrosses(String from, String to) {
+        return from != null && to != null && TEST_DIMENSION.equals(from) != TEST_DIMENSION.equals(to);
+    }
+
+    /**
      * True for a saved dimension id ({@code namespace:path}) other than the test dimension: a link to a place in the
      * real world (or in another mod's dimension), which a copy inside the test world must not keep.
      */

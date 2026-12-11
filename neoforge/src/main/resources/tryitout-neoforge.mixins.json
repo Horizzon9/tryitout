@@ -4,9 +4,12 @@
   "compatibilityLevel": "JAVA_21",
   "minVersion": "0.8",
   "mixins": [
+    "AdvancedPeripheralsInventoryManagerMixin",
     "BlockCapabilityBorderMixin",
     "BlockCapabilityCacheBorderMixin",
-    "EntityCapabilityBorderMixin"
+    "EntangledBindMixin",
+    "EntityCapabilityBorderMixin",
+    "JustDireThingsSwapperMixin"
   ],
   "client": [
     "ClientLevelLoadEventMixin"
