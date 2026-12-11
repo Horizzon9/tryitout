@@ -24,9 +24,24 @@ public final class TestServerConfig {
     public static final int MAX_AREA = 128;
     public static final int MAX_SAVES = 20;
     /** Version of the file layout; older files are brought up to date when read. */
-    public static final int CONFIG_VERSION = 3;
+    public static final int CONFIG_VERSION = 4;
     /** areaSize every file written before version 2 had by default (the big 51 / 101 areas did not exist yet). */
     private static final int OLD_DEFAULT_AREA = 25;
+    /** The 15 non-default dye colours; Refined Storage 2 registers each coloured block as {@code <colour>_<id>}. */
+    private static final List<String> RS2_COLOURS = List.of("white", "orange", "magenta", "yellow", "lime", "pink",
+            "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black");
+    /**
+     * Block bans added in version 4. Ids read from each mod's 1.21.1 source (not from an installed jar; see
+     * AI_MEMORY.md): Mekanism QIO (one storage per frequency for the whole server), AE2 spatial IO port (writes
+     * into the shared spatial storage dimension), Flux Networks (one network per id for the whole server),
+     * Tesseract and Functional Storage's ender drawer (frequencies kept in overworld data), XNet's antenna dish
+     * (infinite range, also across dimensions) and Refined Storage 2's coloured network transmitters / receivers.
+     * Files written before version 4 get these added once; entries the admin removed later stay removed.
+     */
+    static final List<String> V4_BLOCKS = v4Blocks();
+    /** Item bans added in version 4 (see {@link #V4_BLOCKS}). */
+    static final List<String> V4_ITEMS = List.of("mekanism:portable_qio_dashboard",
+            "refinedstorage:creative_wireless_grid");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private static Values current = new Values();
@@ -86,6 +101,12 @@ public final class TestServerConfig {
                 "ae2:wireless_terminal", "ae2:wireless_crafting_terminal",
                 "refinedstorage:wireless_grid", "refinedstorage:wireless_crafting_grid", "refinedstorage:portable_grid"));
 
+        {
+            // Bans added in version 4 (after both lists above exist).
+            bannedBlocks.addAll(V4_BLOCKS);
+            bannedItems.addAll(V4_ITEMS);
+        }
+
         /** Copy with every value clamped to its valid range; list entries trimmed, lower-cased, de-duplicated. */
         public Values sanitized() {
             Values v = new Values();
@@ -104,7 +125,19 @@ public final class TestServerConfig {
             v.extraCommands = clean(extraCommands);
             v.bannedBlocks = clean(bannedBlocks);
             v.bannedItems = clean(bannedItems);
+            if (configVersion < 4) {
+                addMissing(v.bannedBlocks, V4_BLOCKS);
+                addMissing(v.bannedItems, V4_ITEMS);
+            }
             return v;
+        }
+
+        private static void addMissing(List<String> list, List<String> extra) {
+            for (String id : extra) {
+                if (!list.contains(id)) {
+                    list.add(id);
+                }
+            }
         }
 
         private static List<String> clean(List<String> raw) {
@@ -126,6 +159,24 @@ public final class TestServerConfig {
             }
             return out;
         }
+    }
+
+    private static List<String> v4Blocks() {
+        List<String> ids = new ArrayList<>(List.of(
+                "mekanism:qio_drive_array", "mekanism:qio_dashboard", "mekanism:qio_importer",
+                "mekanism:qio_exporter", "mekanism:qio_redstone_adapter",
+                "ae2:spatial_io_port",
+                "fluxnetworks:flux_plug", "fluxnetworks:flux_point", "fluxnetworks:flux_controller",
+                "fluxnetworks:basic_flux_storage", "fluxnetworks:herculean_flux_storage",
+                "fluxnetworks:gargantuan_flux_storage",
+                "tesseract:tesseract",
+                "functionalstorage:ender_drawer",
+                "xnet:antenna_dish"));
+        for (String colour : RS2_COLOURS) {
+            ids.add("refinedstorage:" + colour + "_network_transmitter");
+            ids.add("refinedstorage:" + colour + "_network_receiver");
+        }
+        return List.copyOf(ids);
     }
 
     private TestServerConfig() {

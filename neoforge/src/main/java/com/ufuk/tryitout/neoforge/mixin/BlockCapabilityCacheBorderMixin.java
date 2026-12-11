@@ -10,8 +10,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Layer 1 border for cached lookups: a {@code BlockCapabilityCache} keeps the handler it found and hands it out
  * again without asking {@code BlockCapability} (a cache filled outside a level tick, e.g. when a block was placed,
- * would otherwise keep reaching across). Written for NeoForge 21.1.251, NOT yet checked with javap: verify that
- * {@code getCapability()} and {@code level()} exist with these signatures.
+ * would otherwise keep reaching across). Signatures read from the
+ * NeoForge 1.21.1 branch source (commit 2ffbdab): {@code getCapability()} returns the cached value or fills it
+ * through {@code level.getCapability}, {@code level()} returns the ServerLevel. Not yet checked with javap
+ * against the 21.1.251 jar.
  */
 @Mixin(value = BlockCapabilityCache.class, remap = false)
 public abstract class BlockCapabilityCacheBorderMixin {

@@ -10,7 +10,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Layer 1 border for entity capabilities (a minecart, a player's inventory...) in the other world during a level
- * tick. Written for NeoForge 21.1.251, NOT yet checked with javap: verify the descriptor before release.
+ * tick. Signature read from the NeoForge 1.21.1 branch source (commit 2ffbdab);
+ * not yet checked with javap against the 21.1.251 jar.
  */
 @Mixin(value = EntityCapability.class, remap = false)
 public abstract class EntityCapabilityBorderMixin {

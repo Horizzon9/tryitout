@@ -5,3 +5,4 @@
 
 ### Düzeltmeler
 - Test dünyasına giren uzaktan kumandalar, kablosuz terminaller ve bağlama aletleri gerçek dünyadaki (ya da başka boyuttaki) bloğa olan bağlarını kaybeder; test dünyasının içinde kurulan bağlar kalır. Mıknatıs taşı pusulaları hedeflerini korur.
+- Tüm sunucuyla depo, eşya ya da enerji paylaşan başka bloklar da artık test dünyasında varsayılan olarak yasak: Mekanism QIO, AE2 spatial IO port, Flux Networks, Tesseract, Functional Storage ender drawer, XNet anten çanağı ve Refined Storage'ın renkli ağ vericileri ve alıcıları (ayrıca Mekanism taşınabilir QIO panosu ve RS yaratıcı kablosuz grid). Mevcut ayar dosyalarına bunlar bir kez eklenir; sonradan sildikleriniz silinmiş kalır.

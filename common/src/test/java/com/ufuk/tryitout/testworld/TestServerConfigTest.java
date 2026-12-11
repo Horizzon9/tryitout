@@ -42,4 +42,28 @@ class TestServerConfigTest {
         assertEquals(15, TestServerConfig.parse("{\"areaSize\": 15}").areaSize);
         assertEquals(25, TestServerConfig.parse("{\"configVersion\": 2, \"areaSize\": 25}").areaSize);
     }
+
+    @Test
+    void version4BansReachOldFiles() {
+        // A version 3 file keeps the admin's own list and gets the version 4 bans added once.
+        TestServerConfig.Values old = TestServerConfig.parse(
+                "{\"configVersion\": 3, \"bannedBlocks\": [\"mymod:portal\"], \"bannedItems\": []}");
+        assertTrue(old.bannedBlocks.contains("mymod:portal"));
+        assertTrue(old.bannedBlocks.containsAll(TestServerConfig.V4_BLOCKS));
+        assertTrue(old.bannedItems.containsAll(TestServerConfig.V4_ITEMS));
+        assertEquals(TestServerConfig.CONFIG_VERSION, old.configVersion);
+        // An entry the admin removed from a version 4 file stays removed.
+        TestServerConfig.Values current = TestServerConfig.parse(
+                "{\"configVersion\": 4, \"bannedBlocks\": [\"mymod:portal\"], \"bannedItems\": []}");
+        assertEquals(List.of("mymod:portal"), current.bannedBlocks);
+        assertTrue(current.bannedItems.isEmpty());
+    }
+
+    @Test
+    void defaultsHoldTheVersion4BansOnce() {
+        TestServerConfig.Values values = TestServerConfig.parse("{}");
+        assertTrue(values.bannedBlocks.containsAll(TestServerConfig.V4_BLOCKS));
+        assertTrue(values.bannedBlocks.contains("refinedstorage:red_network_transmitter"));
+        assertEquals(values.bannedBlocks.size(), new java.util.HashSet<>(values.bannedBlocks).size());
+    }
 }

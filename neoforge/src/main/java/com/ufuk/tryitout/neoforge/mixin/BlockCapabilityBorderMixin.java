@@ -14,8 +14,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Layer 1 border: a block capability looked up across the test world border during a level tick is absent.
  * Every block capability lookup ends here: {@code Level#getCapability} (ILevelExtension) and a fresh
- * {@code BlockCapabilityCache} both call this method. Written for NeoForge 21.1.251 from its public API, NOT yet
- * checked with javap (the cloud session could not download NeoForge): verify the descriptor before release.
+ * {@code BlockCapabilityCache} both call this method. Signature and both callers read
+ * from the NeoForge 1.21.1 branch source (commit 2ffbdab; C erases to Object); not yet checked with javap
+ * against the 21.1.251 jar.
  */
 @Mixin(value = BlockCapability.class, remap = false)
 public abstract class BlockCapabilityBorderMixin {
