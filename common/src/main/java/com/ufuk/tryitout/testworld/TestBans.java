@@ -11,7 +11,8 @@ import net.minecraft.world.level.block.Block;
  * Items and blocks the server admin banned from the test world (by default: known cross-dimension storage such as
  * Ender Storage, AE2 wireless terminals and quantum links, Refined Storage wireless grids and network
  * transmitters, Mekanism's quantum entangloporter; since config version 4 also Mekanism QIO, AE2's spatial IO port,
- * Flux Networks, Tesseract, Functional Storage's ender drawer, XNet's antenna dish and Refined Storage 2's coloured
+ * Flux Networks, Tesseract, Functional Storage's ender drawer, XNet's antenna dish, Powah's ender cells / gates /
+ * player transmitters and Refined Storage 2's coloured
  * transmitters / receivers, see {@link TestServerConfig}). Their ids only matter when those mods are installed; other
  * mods with the same kind of link can be added to {@code bannedBlocks} / {@code bannedItems}.
  */

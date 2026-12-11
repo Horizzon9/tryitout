@@ -64,6 +64,7 @@ class TestServerConfigTest {
         TestServerConfig.Values values = TestServerConfig.parse("{}");
         assertTrue(values.bannedBlocks.containsAll(TestServerConfig.V4_BLOCKS));
         assertTrue(values.bannedBlocks.contains("refinedstorage:red_network_transmitter"));
+        assertTrue(values.bannedBlocks.contains("powah:ender_cell_nitro"));
         assertEquals(values.bannedBlocks.size(), new java.util.HashSet<>(values.bannedBlocks).size());
     }
 }

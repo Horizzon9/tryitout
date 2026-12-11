@@ -30,12 +30,17 @@ public final class TestServerConfig {
     /** The 15 non-default dye colours; Refined Storage 2 registers each coloured block as {@code <colour>_<id>}. */
     private static final List<String> RS2_COLOURS = List.of("white", "orange", "magenta", "yellow", "lime", "pink",
             "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black");
+    /** Powah registers each of these blocks once per tier as {@code <id>_<tier>} (the creative tier has none). */
+    private static final List<String> POWAH_TIERS = List.of("starter", "basic", "hardened", "blazing", "niotic",
+            "spirited", "nitro");
     /**
      * Block bans added in version 4. Ids read from each mod's 1.21.1 source (not from an installed jar; see
      * AI_MEMORY.md): Mekanism QIO (one storage per frequency for the whole server), AE2 spatial IO port (writes
      * into the shared spatial storage dimension), Flux Networks (one network per id for the whole server),
      * Tesseract and Functional Storage's ender drawer (frequencies kept in overworld data), XNet's antenna dish
-     * (infinite range, also across dimensions) and Refined Storage 2's coloured network transmitters / receivers.
+     * (infinite range, also across dimensions), Powah's ender cells / gates (one energy network per owner, kept in
+     * overworld data) and player transmitters (charge their bound player in any world), and Refined Storage 2's
+     * coloured network transmitters / receivers.
      * Files written before version 4 get these added once; entries the admin removed later stay removed.
      */
     static final List<String> V4_BLOCKS = v4Blocks();
@@ -172,6 +177,11 @@ public final class TestServerConfig {
                 "tesseract:tesseract",
                 "functionalstorage:ender_drawer",
                 "xnet:antenna_dish"));
+        for (String tier : POWAH_TIERS) {
+            ids.add("powah:ender_cell_" + tier);
+            ids.add("powah:ender_gate_" + tier);
+            ids.add("powah:player_transmitter_" + tier);
+        }
         for (String colour : RS2_COLOURS) {
             ids.add("refinedstorage:" + colour + "_network_transmitter");
             ids.add("refinedstorage:" + colour + "_network_receiver");
