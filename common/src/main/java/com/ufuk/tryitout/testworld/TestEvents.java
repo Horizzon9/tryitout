@@ -23,6 +23,7 @@ final class TestEvents {
         LifecycleEvent.SERVER_STOPPED.register(server -> {
             TestSessions.onServerStopped();
             TestClock.onServerStopped();
+            TestDirtyChunks.onServerStopped();
             TestRules.onServerStopped();
             TestInvites.clear();
         });
@@ -114,7 +115,16 @@ final class TestEvents {
         dev.architectury.event.events.common.BlockEvent.BREAK.register((level, pos, state, player, xp) ->
                 TestSessions.isProtected(player, pos) ? EventResult.interruptFalse() : EventResult.pass());
         EntityEvent.LIVING_HURT.register((entity, source, amount) -> {
+            if (source.getEntity() instanceof ServerPlayer attacker && TestDummies.isDummy(entity)) {
+                TestDummies.noteAttacker(entity, attacker); // the report goes to this player only
+            }
             if (entity instanceof ServerPlayer player) {
+                // Invulnerable in the test world (server config, default on); the void and /kill still work, as in
+                // creative, so nobody falls forever.
+                if (TestServerConfig.get().invulnerable && TestWorld.isTestWorld(player.level())
+                        && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+                    return EventResult.interruptFalse();
+                }
                 TestSessions.onHurt(player);
             }
             return EventResult.pass();

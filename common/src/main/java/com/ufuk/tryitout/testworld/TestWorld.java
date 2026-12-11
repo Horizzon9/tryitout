@@ -44,6 +44,52 @@ public final class TestWorld {
         TestBodies.hurt(body, source, amount);
     }
 
+    /** A training dummy of a room where dummies cannot die (server side). */
+    public static boolean isImmortalDummy(net.minecraft.world.entity.Entity entity) {
+        // Cheapest checks first: this runs for every living entity's health change and tick.
+        return entity instanceof net.minecraft.world.entity.monster.Husk && isTestWorld(entity.level())
+                && TestDummies.isDummy(entity) && TestDummies.immortal(entity);
+    }
+
+    /**
+     * A training dummy by its look (a husk named with our keys), on servers and clients alike: entity tags do not
+     * reach clients, but the name does.
+     */
+    public static boolean looksLikeDummy(net.minecraft.world.entity.Entity entity) {
+        if (!(entity instanceof net.minecraft.world.entity.monster.Husk) || !entity.hasCustomName()) {
+            return false;
+        }
+        net.minecraft.network.chat.Component name = entity.getCustomName();
+        return name != null && name.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents c
+                && c.getKey().startsWith("tryitout.test.dummy.name");
+    }
+
+    /** True while TryItOut itself removes entities (clearing an area, removing dummies, the crash guard). */
+    public static boolean dummyRemovalAllowed() {
+        return TestDummies.removing > 0;
+    }
+
+    /** Damage an immortal dummy took but never applied (shown to the attacker like any hit). */
+    public static void dummyDamaged(net.minecraft.world.entity.LivingEntity dummy, float amount) {
+        TestDummies.recordLoss(dummy, amount);
+    }
+
+    /**
+     * True when progress other mods would record for this player (quest kills, items found...) must not count:
+     * the player is in the test world, with a temporary character.
+     */
+    public static boolean blocksProgress(net.minecraft.world.entity.Entity entity) {
+        return entity != null && !entity.level().isClientSide() && isTestWorld(entity.level());
+    }
+
+    /** A player stepped into a portal in the test world: say why nothing happens (action bar). */
+    public static void portalRefused(net.minecraft.world.entity.Entity entity) {
+        if (entity instanceof net.minecraft.server.level.ServerPlayer player && player.tickCount % 20 == 0) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("tryitout.test.no_portal"),
+                    true);
+        }
+    }
+
     public static boolean isTestWorld(Level level) {
         return level != null && level.dimension() == DIMENSION;
     }

@@ -91,7 +91,34 @@ public final class TestClock {
         }
         if (server.getTickCount() % 20 == 0) {
             sendTime(server);
+            keepWeather(server);
         }
+    }
+
+    /**
+     * The chosen weather stays: weather mods (seasons, storms) or anything else that changes the test level's rain
+     * or thunder is undone and the players there are told again.
+     */
+    private static void keepWeather(MinecraftServer server) {
+        ServerLevel level = server.getLevel(TestWorld.DIMENSION);
+        if (level == null) {
+            return;
+        }
+        float rain = weather >= 1 ? 1.0F : 0.0F;
+        float thunder = weather == 2 ? 1.0F : 0.0F;
+        if (level.getRainLevel(1.0F) != rain || level.getThunderLevel(1.0F) != thunder) {
+            setWeather(server, weather);
+        }
+    }
+
+    /** One player arriving in the test level gets the current weather (vanilla sends it only when raining). */
+    static void sendWeather(net.minecraft.server.level.ServerPlayer player) {
+        float rain = weather >= 1 ? 1.0F : 0.0F;
+        float thunder = weather == 2 ? 1.0F : 0.0F;
+        player.connection.send(new ClientboundGameEventPacket(weather >= 1 ? ClientboundGameEventPacket.START_RAINING
+                : ClientboundGameEventPacket.STOP_RAINING, 0.0F));
+        player.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.RAIN_LEVEL_CHANGE, rain));
+        player.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE, thunder));
     }
 
     private static void sendTime(MinecraftServer server) {

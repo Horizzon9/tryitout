@@ -61,18 +61,13 @@ import org.jetbrains.annotations.Nullable;
  * instance; {@link #close()} frees them and {@link #ensureTarget} recreates the frame buffer on resize.
  */
 public final class SceneRenderer implements AutoCloseable {
-    private static final float RESORT_DISTANCE = 0.5F;
     private static final List<RenderType> OPAQUE_LAYERS =
             List.of(RenderType.solid(), RenderType.cutoutMipped(), RenderType.cutout());
 
-    private final Map<RenderType, VertexBuffer> layers = new LinkedHashMap<>();
+    private final SectionMeshes meshes = new SectionMeshes();
     private final SandboxLightmap lightmap = new SandboxLightmap();
-    private final RandomSource random = RandomSource.create();
     @Nullable
     private TextureTarget target;
-    private int builtVersion = -1;
-    @Nullable
-    private Vector3f translucentSortEye;
     private boolean closed;
 
     public SandboxLightmap lightmap() {
@@ -166,20 +161,17 @@ public final class SceneRenderer implements AutoCloseable {
     // ---- block meshes ----
 
     private void rebuildIfNeeded(SandboxScene scene, Vector3f eye) {
-        SandboxWorld world = scene.world();
-        boolean changed = world.version() != builtVersion;
-        boolean resort = translucentSortEye == null || translucentSortEye.distance(eye) > RESORT_DISTANCE;
-        if (!changed && !(resort && layers.containsKey(RenderType.translucent()))) {
-            return;
+        lastEye = eye;
+        long millis = meshes.update(scene, eye);
+        if (millis >= 0) {
+            logSlowRebuild(scene.world(), millis);
         }
-        builtVersion = world.version();
-        translucentSortEye = new Vector3f(eye);
-        long start = System.nanoTime();
-        buildMeshes(scene, eye);
-        logSlowRebuild(world, (System.nanoTime() - start) / 1_000_000L);
     }
 
-    /** Big floors (15x15, 25x25) rebuild every mesh on each change: report it when it gets slow. */
+    /** Eye of the frame being drawn (translucent sections are drawn far to near from it). */
+    private Vector3f lastEye = new Vector3f();
+
+    /** Rebuilds are per section now; still report one when it gets slow. */
     private long lastSlowLog;
 
     private void logSlowRebuild(SandboxWorld world, long millis) {
@@ -187,100 +179,15 @@ public final class SceneRenderer implements AutoCloseable {
         if (millis > SLOW_REBUILD_MS && now - lastSlowLog > 5000L) {
             lastSlowLog = now;
             com.ufuk.tryitout.TryItOutClient.LOGGER.info(
-                    "TryItOut: mesh rebuild took {} ms ({} blocks, floor {}x{})", millis,
-                    world.states().size(), world.bounds().size(), world.bounds().size());
+                    "TryItOut: mesh rebuild took {} ms ({} of {} blocks, floor {}x{})", millis,
+                    meshes.lastMeshed(), world.states().size(), world.bounds().size(), world.bounds().size());
         }
     }
 
     private static final long SLOW_REBUILD_MS = 15L;
 
-    private void buildMeshes(SandboxScene scene, Vector3f eye) {
-        BlockRenderDispatcher dispatcher = Minecraft.getInstance().getBlockRenderer();
-        SandboxLevel level = scene.level();
-        FaultRegistry faults = scene.faults();
-        Map<RenderType, ByteBufferBuilder> memory = new HashMap<>();
-        Map<RenderType, BufferBuilder> builders = new HashMap<>();
-        try {
-            for (Map.Entry<BlockPos, BlockState> entry : scene.world().states().entrySet()) {
-                BlockPos pos = entry.getKey();
-                BlockState state = entry.getValue();
-                FluidState fluid = state.getFluidState();
-                if (!fluid.isEmpty()) {
-                    Safe.run(faults, "fluid@" + SandboxLevel.posKey(pos), () -> {
-                        // The liquid renderer writes section-relative positions (pos & 15): shift them back.
-                        VertexConsumer target = new OffsetVertexConsumer(
-                                builder(ItemBlockRenderTypes.getRenderLayer(fluid), memory, builders),
-                                pos.getX() & ~15, pos.getY() & ~15, pos.getZ() & ~15);
-                        dispatcher.renderLiquid(pos, level, target, state, fluid);
-                    });
-                }
-                if (state.getRenderShape() != RenderShape.MODEL) {
-                    continue;
-                }
-                BlockEntity be = level.getBlockEntity(pos);
-                Safe.run(faults, "mesh@" + SandboxLevel.posKey(pos), () -> {
-                    PoseStack pose = new PoseStack();
-                    pose.translate(pos.getX(), pos.getY(), pos.getZ());
-                    SandboxPlatform.mesher().mesh(dispatcher, state, pos, level, be, pose,
-                            type -> builder(type, memory, builders), random);
-                });
-            }
-            uploadAll(builders, memory, eye);
-        } finally {
-            memory.values().forEach(ByteBufferBuilder::close);
-        }
-    }
-
-    private static VertexConsumer builder(RenderType requested, Map<RenderType, ByteBufferBuilder> memory,
-            Map<RenderType, BufferBuilder> builders) {
-        RenderType type = requested.format() == DefaultVertexFormat.BLOCK ? requested : RenderType.translucent();
-        return builders.computeIfAbsent(type, key -> {
-            ByteBufferBuilder bytes = new ByteBufferBuilder(key.bufferSize());
-            memory.put(key, bytes);
-            return new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
-        });
-    }
-
-    private void uploadAll(Map<RenderType, BufferBuilder> builders, Map<RenderType, ByteBufferBuilder> memory,
-            Vector3f eye) {
-        layers.values().forEach(VertexBuffer::close);
-        layers.clear();
-        for (Map.Entry<RenderType, BufferBuilder> entry : builders.entrySet()) {
-            RenderType type = entry.getKey();
-            MeshData mesh = entry.getValue().build();
-            if (mesh == null) {
-                continue;
-            }
-            if (type.sortOnUpload()) {
-                mesh.sortQuads(memory.get(type), VertexSorting.byDistance(eye.x, eye.y, eye.z));
-            }
-            VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
-            buffer.bind();
-            buffer.upload(mesh);
-            VertexBuffer.unbind();
-            layers.put(type, buffer);
-        }
-    }
-
     private void drawLayer(RenderType type, Matrix4f view, Matrix4f projection, TextureTarget fbo) {
-        VertexBuffer buffer = layers.get(type);
-        if (buffer == null) {
-            return;
-        }
-        type.setupRenderState();
-        // Fabulous graphics: translucent layers bind the level's own targets; draw into ours instead.
-        fbo.bindWrite(false);
-        ShaderInstance shader = RenderSystem.getShader();
-        if (shader != null) {
-            if (shader.CHUNK_OFFSET != null) {
-                shader.CHUNK_OFFSET.set(0.0F, 0.0F, 0.0F);
-            }
-            buffer.bind();
-            buffer.drawWithShader(view, projection, shader);
-            VertexBuffer.unbind();
-        }
-        type.clearRenderState();
-        fbo.bindWrite(false);
+        meshes.draw(type, view, projection, lastEye, fbo);
     }
 
     // ---- block entities ----
@@ -365,8 +272,7 @@ public final class SceneRenderer implements AutoCloseable {
             return;
         }
         closed = true;
-        layers.values().forEach(VertexBuffer::close);
-        layers.clear();
+        meshes.close();
         if (target != null) {
             target.destroyBuffers();
             target = null;

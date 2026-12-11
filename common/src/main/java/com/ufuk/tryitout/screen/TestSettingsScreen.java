@@ -49,6 +49,7 @@ public final class TestSettingsScreen extends Screen {
     private SettingRow[] dummyOptions = new SettingRow[0];
     @Nullable
     private SettingRow unlimitedRow;
+    private SettingRow commandsRow;
     private int facingX;
     private int facingY;
 
@@ -97,10 +98,10 @@ public final class TestSettingsScreen extends Screen {
             contentBottom = Math.max(contentBottom, y);
         }
 
-        // ---- one action bar: save, materials, invite | leave, close ----
+        // ---- one action bar: save, materials, invite, reset | leave, close ----
         int barY = contentBottom;
         int innerW = panelW - GAP * 2;
-        int bw = (innerW - 4 * 4) / 5;
+        int bw = (innerW - 5 * 4) / 6;
         int bx = panelX + GAP;
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_save.save"),
                         b -> minecraft.setScreen(new TestSaveScreen(this, false)))
@@ -110,11 +111,18 @@ public final class TestSettingsScreen extends Screen {
                 b -> TestClient.request(TestActionPayload.Action.MATERIALS, "")).bounds(bx + (bw + 4), barY, bw, 20).build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_settings.invite"),
                 b -> minecraft.setScreen(new TestInviteScreen(this))).bounds(bx + 2 * (bw + 4), barY, bw, 20).build());
+        addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_settings.reset"),
+                        b -> minecraft.setScreen(new ConfirmDialogScreen(this, this,
+                                Component.translatable("tryitout.test_settings.reset"),
+                                Component.translatable("tryitout.test_settings.reset.confirm"),
+                                () -> TestClient.request(TestActionPayload.Action.RESET, ""))))
+                .bounds(bx + 3 * (bw + 4), barY, bw, 20)
+                .tooltip(Component.translatable("tryitout.test_settings.reset.tip")).build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.button.test_exit"),
-                b -> TestClient.requestExit(null)).bounds(bx + 3 * (bw + 4), barY, bw, 20).style(FlatButton.Style.DANGER)
+                b -> TestClient.requestExit(null)).bounds(bx + 4 * (bw + 4), barY, bw, 20).style(FlatButton.Style.DANGER)
                 .build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_settings.close"),
-                b -> onClose()).bounds(bx + 4 * (bw + 4), barY, bw, 20).build());
+                b -> onClose()).bounds(bx + 5 * (bw + 4), barY, bw, 20).build());
         panelH = barY + 20 + GAP - panelY;
     }
 
@@ -208,7 +216,11 @@ public final class TestSettingsScreen extends Screen {
         flag(x + 2, ry + 2 * rowH, colW - 4, "tryitout.test_settings.random_ticks", TestSettingsPayload.RANDOM_TICKS);
         flag(x + 2, ry + 3 * rowH, colW - 4, "tryitout.test_settings.keep_inventory",
                 TestSettingsPayload.KEEP_INVENTORY);
-        flag(x + 2, ry + 4 * rowH, colW - 4, "tryitout.test_settings.commands", TestSettingsPayload.COMMANDS);
+        // Unrestricted server (default): every command works, the switch only shows that.
+        commandsRow = addRenderableWidget(SettingRow.toggle(x + 2, ry + 4 * rowH, colW - 4, rowH,
+                () -> Component.translatable("tryitout.test_settings.commands"),
+                () -> current().has(TestSettingsPayload.COMMANDS_FREE) || current().has(TestSettingsPayload.COMMANDS),
+                () -> send(s -> s.toggled(TestSettingsPayload.COMMANDS))));
         return y;
     }
 
@@ -308,7 +320,8 @@ public final class TestSettingsScreen extends Screen {
         java.util.List<Component> list = new java.util.ArrayList<>();
         for (int size : TestArea.SIZES) {
             list.add(size <= max ? Component.literal(size + " × " + size)
-                    : Component.literal("🔒 " + size + " × " + size).withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+                    : Component.translatable("tryitout.test_settings.size.locked", size, size)
+                            .withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         }
         return list;
     }
@@ -368,6 +381,9 @@ public final class TestSettingsScreen extends Screen {
         if (unlimitedRow != null) {
             unlimitedRow.active = current().has(TestSettingsPayload.UNLIMITED_ALLOWED);
         }
+        if (commandsRow != null) {
+            commandsRow.active = !current().has(TestSettingsPayload.COMMANDS_FREE);
+        }
         boolean killable = current().has(TestSettingsPayload.DUMMY_KILLABLE);
         for (SettingRow row : dummyOptions) {
             row.active = killable;
@@ -381,11 +397,15 @@ public final class TestSettingsScreen extends Screen {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         UiTheme.panel(graphics, panelX, panelY, panelW, panelH);
-        graphics.drawString(font, title, panelX + GAP + 2, panelY + 8, UiTheme.TEXT, false);
+        graphics.drawString(font, title, panelX + GAP + 2, panelY + 8, UiTheme.TEXT, true);
         Component shared = Component.translatable("tryitout.test_settings.shared");
         boolean fits = font.width(title) + font.width(shared) + 24 <= panelW;
-        Component note = fits ? shared : Component.literal("ⓘ");
-        graphics.drawString(font, note, panelX + panelW - GAP - 2 - font.width(note), panelY + 8, UiTheme.MUTED, false);
+        if (fits) {
+            graphics.drawString(font, shared, panelX + panelW - GAP - 2 - font.width(shared), panelY + 8, UiTheme.MUTED,
+                    false);
+        } else {
+            UiTheme.icon(graphics, "info", panelX + panelW - GAP - 10, panelY + 8, 8);
+        }
         for (Card card : cards) {
             UiTheme.card(graphics, font, card.title(), card.x(), card.y(), card.w(), card.h());
         }
@@ -400,8 +420,8 @@ public final class TestSettingsScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         Component shared = Component.translatable("tryitout.test_settings.shared");
         if (font.width(title) + font.width(shared) + 24 > panelW) {
-            int x = panelX + panelW - GAP - 2 - font.width("ⓘ");
-            if (mouseX >= x - 2 && mouseX <= x + font.width("ⓘ") + 2 && mouseY >= panelY + 6 && mouseY <= panelY + 17) {
+            int x = panelX + panelW - GAP - 10;
+            if (mouseX >= x - 2 && mouseX <= x + 10 && mouseY >= panelY + 6 && mouseY <= panelY + 17) {
                 graphics.renderTooltip(font, font.split(shared, 200), mouseX, mouseY);
             }
         }

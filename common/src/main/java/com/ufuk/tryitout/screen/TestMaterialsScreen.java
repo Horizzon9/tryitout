@@ -52,13 +52,13 @@ public final class TestMaterialsScreen extends Screen {
     @Override
     protected void init() {
         int y = height - 28;
-        addRenderableWidget(FlatButton.flat(Component.literal("‹"), b -> page = Math.max(0, page - 1))
-                .bounds(width / 2 - 160, y, 20, 20).build());
-        addRenderableWidget(FlatButton.flat(Component.literal("›"), b -> {
+        addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.common.previous"),
+                b -> page = Math.max(0, page - 1)).bounds(width / 2 - 160, y, 20, 20).sprite("arrow_left").iconOnly().build());
+        addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.common.next"), b -> {
             if ((page + 1) * perPage() < items.size()) {
                 page++;
             }
-        }).bounds(width / 2 - 136, y, 20, 20).build());
+        }).bounds(width / 2 - 136, y, 20, 20).sprite("arrow_right").iconOnly().build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_materials.copy"), b -> copy())
                 .bounds(width / 2 - 110, y, 110, 20).style(FlatButton.Style.ACCENT).build());
         addRenderableWidget(FlatButton.flat(CommonComponents.GUI_DONE, b -> onClose())
@@ -110,7 +110,7 @@ public final class TestMaterialsScreen extends Screen {
             String name = items.get(i).getHoverName().getString();
             int room = CELL_W - 4 - 24 - font.width(count) - 4;
             if (font.width(name) > room) {
-                name = font.plainSubstrByWidth(name, Math.max(0, room - font.width("…"))) + "…";
+                name = font.plainSubstrByWidth(name, Math.max(0, room - font.width("..."))) + "...";
             }
             graphics.drawString(font, name, x + 24 + font.width(count), y + 5, UiTheme.TEXT, false);
         }

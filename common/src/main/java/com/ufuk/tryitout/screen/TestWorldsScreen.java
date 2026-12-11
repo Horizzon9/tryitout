@@ -23,6 +23,8 @@ public final class TestWorldsScreen extends Screen {
     private final ItemStack target;
     private final SceneSnapshot room;
     private List<String> shown = List.of();
+    private List<String> hosts = List.of();
+    private int hostsTop = -1;
     /** Floor size of the new test world: the scene's, or a bigger one (51 / 101) picked here. */
     private int size;
     private int panelX;
@@ -47,9 +49,11 @@ public final class TestWorldsScreen extends Screen {
         clearWidgets();
         TestSavesPayload saves = TestClient.saves();
         shown = saves.names();
+        hosts = saves.hosts();
         int x = width / 2 - W / 2;
         int rows = Math.max(1, shown.size());
-        panelH = 30 + 22 + 24 + 16 + rows * 22 + 8 + 20 + 8;
+        int hostRows = hosts.isEmpty() ? 0 : 16 + hosts.size() * 22;
+        panelH = 30 + 22 + 24 + 16 + rows * 22 + hostRows + 8 + 20 + 8;
         panelX = x - 8;
         panelY = Math.max(6, height / 2 - panelH / 2);
         int y = panelY + 28;
@@ -72,14 +76,25 @@ public final class TestWorldsScreen extends Screen {
                 TestClient.request(TestActionPayload.Action.LOAD, name);
                 closeAll();
             }).bounds(x, y, W - 24, 18).tooltip(Component.translatable("tryitout.test_worlds.load.tip")).build());
-            addRenderableWidget(FlatButton.flat(Component.literal("✕"),
+            addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_worlds.delete"),
                     b -> TestClient.request(TestActionPayload.Action.DELETE, name))
-                    .bounds(x + W - 20, y, 20, 18).style(FlatButton.Style.DANGER)
-                    .tooltip(Component.translatable("tryitout.test_worlds.delete")).build());
+                    .bounds(x + W - 20, y, 20, 18).style(FlatButton.Style.DANGER).sprite("close").iconOnly().build());
             y += 22;
         }
         if (shown.isEmpty()) {
             y += 22;
+        }
+        hostsTop = -1;
+        if (!hosts.isEmpty()) {
+            hostsTop = y + 4;
+            y += 16;
+            for (String host : hosts) {
+                addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_worlds.join", host), b -> {
+                    TestClient.request(TestActionPayload.Action.JOIN, host);
+                    closeAll();
+                }).bounds(x, y, W, 18).tooltip(Component.translatable("tryitout.test_worlds.join.tip")).build());
+                y += 22;
+            }
         }
         addRenderableWidget(FlatButton.flat(CommonComponents.GUI_BACK, b -> onClose())
                 .bounds(x, y + 8, W, 20).build());
@@ -94,7 +109,7 @@ public final class TestWorldsScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        if (!TestClient.saves().names().equals(shown)) {
+        if (!TestClient.saves().names().equals(shown) || !TestClient.saves().hosts().equals(hosts)) {
             rebuild(); // the list arrived or a save was deleted
         }
     }
@@ -110,6 +125,10 @@ public final class TestWorldsScreen extends Screen {
         if (shown.isEmpty()) {
             graphics.drawCenteredString(font, Component.translatable("tryitout.test_worlds.none"),
                     width / 2, listTop + 18, UiTheme.MUTED);
+        }
+        if (hostsTop >= 0) {
+            graphics.drawString(font, Component.translatable("tryitout.test_worlds.friends"), panelX + 8, hostsTop,
+                    UiTheme.ACCENT, false);
         }
     }
 

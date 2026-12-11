@@ -44,6 +44,8 @@ final class TestAreaBuilder {
      * the border (red edges + invisible barrier faces) and the player's blocks.
      */
     static void reset(ServerLevel level, TestArea area, SceneSnapshot room, CompoundTag roomTag) {
+        // Leftovers of an earlier session of this slot (a crash before its cleanup) go first.
+        TestDirtyChunks.clear(level, TestDirtyChunks.slotOf(area.centerX()), roomTag);
         clear(level, area);
         plainsBiome(level, area);
         for (int x = -area.half(); x <= area.half(); x++) {
@@ -237,7 +239,7 @@ final class TestAreaBuilder {
         for (Entity entity : level.getEntities((Entity) null, box, e -> !(e instanceof Player))) {
             BlockPos at = entity.blockPosition();
             if (to.isOutside(at.getX(), at.getY(), at.getZ()) || to.isShell(at.getX(), at.getY(), at.getZ())) {
-                entity.discard();
+                TestDummies.discard(entity);
             }
         }
     }
@@ -442,7 +444,7 @@ final class TestAreaBuilder {
         }
         AABB box = new AABB(x0, TestArea.WORLD_MIN_Y - 1, z0, x1 + 1, TestArea.WORLD_MAX_Y + 2, z1 + 1);
         for (Entity entity : level.getEntities((Entity) null, box, e -> !(e instanceof Player))) {
-            entity.discard();
+            TestDummies.discard(entity);
         }
     }
 
@@ -469,7 +471,7 @@ final class TestAreaBuilder {
                 area.markerMaxX() + 5, area.markerTopY() + 16, area.markerMaxZ() + 5);
         List<Entity> loose = level.getEntities((Entity) null, box, entity -> !(entity instanceof Player));
         for (Entity entity : loose) {
-            entity.discard();
+            TestDummies.discard(entity);
         }
     }
 

@@ -27,8 +27,14 @@ final class TestBans {
         return TestServerConfig.get().bannedItems.contains(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
     }
 
+    /** Teleporters that move players between dimensions by their own code (not vanilla portals). */
+    private static final java.util.Set<String> TELEPORTERS = java.util.Set.of("allthemodium:teleport_pad");
+
     static boolean blocked(Block block) {
-        return TestServerConfig.get().bannedBlocks.contains(BuiltInRegistries.BLOCK.getKey(block).toString());
+        String id = BuiltInRegistries.BLOCK.getKey(block).toString();
+        // Portal blocks (vanilla and modded) and known teleporters can be neither placed nor used here.
+        return block instanceof net.minecraft.world.level.block.Portal || TELEPORTERS.contains(id)
+                || TestServerConfig.get().bannedBlocks.contains(id);
     }
 
     static void tell(Player player) {

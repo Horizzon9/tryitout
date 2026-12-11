@@ -56,18 +56,17 @@ public final class TestDummiesScreen extends Screen {
             Entity dummy = shown.get(i);
             String id = dummy.getUUID().toString();
             String current = label(dummy);
-            addRenderableWidget(FlatButton.flat(Component.literal("✎"),
+            addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_dummies.rename"),
                             b -> minecraft.setScreen(new TextPromptScreen(this,
                                     Component.translatable("tryitout.test_dummies.rename"),
                                     Component.translatable("tryitout.test_dummies.rename.hint"), current, 24,
                                     text -> !text.contains("|"),
                                     text -> TestClient.request(TestActionPayload.Action.DUMMY_RENAME, id + "|" + text))))
-                    .bounds(x + W - 42, y + i * ROW, 20, ROW - 2)
-                    .tooltip(Component.translatable("tryitout.test_dummies.rename")).build());
-            addRenderableWidget(FlatButton.flat(Component.literal("✕"),
+                    .bounds(x + W - 42, y + i * ROW, 20, ROW - 2).sprite("edit").iconOnly().build());
+            addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_dummies.remove_one"),
                             b -> TestClient.request(TestActionPayload.Action.DUMMY_REMOVE, id))
                     .bounds(x + W - 20, y + i * ROW, 20, ROW - 2).style(FlatButton.Style.DANGER)
-                    .tooltip(Component.translatable("tryitout.test_dummies.remove_one")).build());
+                    .sprite("close").iconOnly().build());
         }
         y += visible * ROW + 8;
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_dummies.remove_all"),

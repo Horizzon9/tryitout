@@ -106,7 +106,7 @@ public final class WallCompass extends AbstractWidget {
             graphics.fill(px, py, px + 1, py + 1, UiTheme.CARD_BORDER);
         }
         // You: an arrow pointing up (the way you look).
-        graphics.drawString(font, "▲", cx - font.width("▲") / 2, cy - 4, UiTheme.ACCENT, false);
+        UiTheme.icon(graphics, "arrow_up", cx - 4, cy - 5, 8);
         hovered = isHovered() ? sideAt(mouseX, mouseY) : null;
         for (WallSide side : WallSide.values()) {
             int[] c = centreOf(side);

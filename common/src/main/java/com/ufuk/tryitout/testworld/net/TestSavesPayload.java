@@ -10,9 +10,10 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * Server → client: the player's saved test worlds, the save limit, the save the current test world came from
- * (empty for a new one) and whether this player may save here (the owner yes, a guest no).
+ * (empty for a new one), whether this player may save here (the owner yes, a guest no) and the online players
+ * whose test world this player may join directly.
  */
-public record TestSavesPayload(List<String> names, int limit, String current, boolean canSave)
+public record TestSavesPayload(List<String> names, int limit, String current, boolean canSave, List<String> hosts)
         implements CustomPacketPayload {
     public static final Type<TestSavesPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(TryItOut.MOD_ID, "test_saves"));
@@ -21,6 +22,7 @@ public record TestSavesPayload(List<String> names, int limit, String current, bo
             ByteBufCodecs.VAR_INT, TestSavesPayload::limit,
             ByteBufCodecs.stringUtf8(64), TestSavesPayload::current,
             ByteBufCodecs.BOOL, TestSavesPayload::canSave,
+            ByteBufCodecs.stringUtf8(16).apply(ByteBufCodecs.list(64)), TestSavesPayload::hosts,
             TestSavesPayload::new);
 
     @Override

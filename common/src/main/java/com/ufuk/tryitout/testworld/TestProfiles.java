@@ -15,7 +15,17 @@ public final class TestProfiles {
     }
 
     public static CompoundTag capture(ServerPlayer player) {
-        return player.saveWithoutId(new CompoundTag());
+        CompoundTag tag = player.saveWithoutId(new CompoundTag());
+        CosArmorCompat.save(player, tag); // kept outside the player NBT by its mod
+        return tag;
+    }
+
+    /**
+     * True when {@code profile} was captured from this very player: its stored UUID is the player's. A profile of
+     * another player is never applied (that would hand one player's inventory, race and skills to someone else).
+     */
+    public static boolean belongsTo(CompoundTag profile, ServerPlayer player) {
+        return profile.hasUUID("UUID") && profile.getUUID("UUID").equals(player.getUUID());
     }
 
     /**
@@ -49,14 +59,32 @@ public final class TestProfiles {
         tag.remove("SleepingX");
         tag.remove("SleepingY");
         tag.remove("SleepingZ");
+        tag.put(CosArmorCompat.KEY, new CompoundTag()); // empty cosmetic armor slots
+        ItemUuidGuard.strip(tag); // items carried over in mod data must not open real storage
         return tag;
     }
 
     /** Loads {@code profile} into the live player (position comes from the teleport that follows). */
     public static void apply(ServerPlayer player, CompoundTag profile) {
+        apply(player, profile, false);
+    }
+
+    /**
+     * {@code freshEntity}: the player entity was just created (respawn), so nothing worn has its bonuses applied yet
+     * and Curios must equip everything it finds.
+     */
+    public static void apply(ServerPlayer player, CompoundTag profile, boolean freshEntity) {
         player.stopRiding();
         player.removeAllEffects();
-        player.load(profile);
+        // The entity keeps its own identity: a profile never changes whose player this is.
+        CompoundTag own = profile.copy();
+        own.remove("UUID");
+        // Curios only unequips (bonuses off, client synced) what it sees leave a slot: tell the new slots what
+        // was worn before the swap.
+        CuriosCompat.Worn worn = freshEntity ? null : CuriosCompat.worn(player);
+        player.load(own);
+        CuriosCompat.handOver(player, worn);
+        CosArmorCompat.load(player, profile);
         // Each profile has its own game mode (creative in the test world never carries over): set it explicitly
         // so the client and the abilities follow at once, whatever path the teleport takes.
         if (profile.contains("playerGameType", net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)) {

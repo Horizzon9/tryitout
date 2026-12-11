@@ -1,33 +1,58 @@
 package com.ufuk.tryitout.screen.ui;
 
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 /**
- * Colours and small drawing helpers shared by TryItOut screens: flat dark panels, soft rounded corners,
- * one blue accent, green for "on", red for leaving / destructive actions.
+ * TryItOut's own pixel style. Frames (panel, card, field, buttons, switch) are nine-slice GUI sprites under
+ * {@code assets/tryitout/textures/gui/sprites} (made by tools/make_gui_sprites.py); the colours below match them.
+ * One accent: amber, for what is switched on or picked.
  */
 public final class UiTheme {
-    public static final int PANEL = 0xE8141820;
-    public static final int PANEL_BORDER = 0xFF2E3846;
-    public static final int CARD = 0xC01C222C;
-    public static final int CARD_BORDER = 0xFF2A323E;
-    public static final int BUTTON = 0xFF262E3A;
-    public static final int BUTTON_HOVER = 0xFF323C4B;
-    public static final int BUTTON_BORDER = 0xFF3A4555;
-    public static final int ACCENT = 0xFF4FA3FF;
-    public static final int ACCENT_DARK = 0xFF2B6CB8;
-    public static final int ON = 0xFF3DCB7A;
-    public static final int OFF = 0xFF4A5363;
-    public static final int DANGER = 0xFFD9534F;
-    public static final int DANGER_DARK = 0xFF8E2E2B;
-    public static final int TEXT = 0xFFE8ECF1;
-    public static final int MUTED = 0xFF8C96A4;
-    public static final int DISABLED = 0xFF5C6572;
+    public static final int PANEL = 0xF02B2D38;
+    public static final int PANEL_BORDER = 0xFF0C0D11;
+    public static final int CARD = 0xFF23252F;
+    public static final int CARD_BORDER = 0xFF15161C;
+    public static final int BUTTON = 0xFF2B2D38;
+    public static final int BUTTON_HOVER = 0xFF383B4A;
+    public static final int BUTTON_BORDER = 0xFF0C0D11;
+    public static final int ACCENT = 0xFFF2B33D;
+    public static final int ACCENT_DARK = 0xFFB7791F;
+    public static final int ON = 0xFFF2B33D;
+    public static final int OFF = 0xFF5A5E6E;
+    public static final int DANGER = 0xFFD9584A;
+    public static final int DANGER_DARK = 0xFF8E2B22;
+    public static final int TEXT = 0xFFF4F4F4;
+    public static final int MUTED = 0xFF9A9EAD;
+    public static final int DISABLED = 0xFF5A5E6E;
+    /** Faint highlight drawn under a hovered row. */
+    public static final int ROW_HOVER = 0x20FFFFFF;
 
     private UiTheme() {
     }
 
-    /** Filled rectangle with the four corner pixels left out (a soft rounded look at GUI scale). */
+    public static ResourceLocation sprite(String name) {
+        return ResourceLocation.fromNamespaceAndPath("tryitout", name);
+    }
+
+    /** A frame sprite stretched (nine-slice) over the rectangle. */
+    public static void frame(GuiGraphics graphics, String name, int x, int y, int w, int h) {
+        graphics.blitSprite(sprite(name), x, y, w, h);
+    }
+
+    /** A 16x16 pixel icon ("light", "room", ...) at its own size. */
+    public static void icon(GuiGraphics graphics, String name, int x, int y) {
+        icon(graphics, name, x, y, 16);
+    }
+
+    /** A pixel icon drawn at {@code size} (8 = half size, stays crisp). */
+    public static void icon(GuiGraphics graphics, String name, int x, int y, int size) {
+        graphics.blitSprite(sprite("icon/" + name), x, y, size, size);
+    }
+
+    /** Filled rectangle with the four corner pixels left out. */
     public static void box(GuiGraphics graphics, int x, int y, int w, int h, int color) {
         if (w < 3 || h < 3) {
             graphics.fill(x, y, x + w, y + h, color);
@@ -38,7 +63,7 @@ public final class UiTheme {
         graphics.fill(x + w - 1, y + 1, x + w, y + h - 1, color);
     }
 
-    /** One-pixel rounded outline. */
+    /** One-pixel outline with the corners left out. */
     public static void outline(GuiGraphics graphics, int x, int y, int w, int h, int color) {
         graphics.fill(x + 1, y, x + w - 1, y + 1, color);
         graphics.fill(x + 1, y + h - 1, x + w - 1, y + h, color);
@@ -46,22 +71,29 @@ public final class UiTheme {
         graphics.fill(x + w - 1, y + 1, x + w, y + h - 1, color);
     }
 
-    /** Panel background with border. */
+    /** The window frame. */
     public static void panel(GuiGraphics graphics, int x, int y, int w, int h) {
-        box(graphics, x, y, w, h, PANEL);
-        outline(graphics, x, y, w, h, PANEL_BORDER);
+        frame(graphics, "panel", x, y, w, h);
     }
 
-    /** Card (a group inside a panel) with a title in the accent colour and a thin line under it. */
-    public static void card(GuiGraphics graphics, net.minecraft.client.gui.Font font, net.minecraft.network.chat.Component
-            title, int x, int y, int w, int h) {
-        box(graphics, x, y, w, h, CARD);
-        outline(graphics, x, y, w, h, CARD_BORDER);
-        graphics.drawString(font, title, x + 6, y + 5, ACCENT, false);
-        graphics.fill(x + 6, y + 15, x + w - 6, y + 16, CARD_BORDER);
+    /** A sunken area (the scene view, lists, text fields). */
+    public static void field(GuiGraphics graphics, int x, int y, int w, int h) {
+        frame(graphics, "field", x, y, w, h);
     }
 
-    /** Colour halfway between {@code a} and {@code b} (alpha included). */
+    /** A group inside a panel, with its title. */
+    public static void card(GuiGraphics graphics, Font font, Component title, int x, int y, int w, int h) {
+        frame(graphics, "card", x, y, w, h);
+        graphics.drawString(font, title, x + 6, y + 5, ACCENT, true);
+        graphics.fill(x + 4, y + 15, x + w - 4, y + 16, CARD_BORDER);
+    }
+
+    /** An on/off switch (18 x 10). */
+    public static void toggle(GuiGraphics graphics, boolean on, int x, int y) {
+        graphics.blitSprite(sprite(on ? "switch_on" : "switch_off"), x, y, 18, 10);
+    }
+
+    /** Colour between {@code a} and {@code b} (alpha included). */
     public static int mix(int a, int b, float t) {
         int aa = a >>> 24, ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
         int ba = b >>> 24, br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;

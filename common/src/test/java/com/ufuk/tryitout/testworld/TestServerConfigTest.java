@@ -14,6 +14,9 @@ class TestServerConfigTest {
         assertEquals(3, values.saveLimit);
         assertTrue(values.allowFriends);
         assertTrue(values.extraCommands.isEmpty());
+        assertTrue(values.invulnerable);
+        assertTrue(values.allowDirectJoin);
+        org.junit.jupiter.api.Assertions.assertFalse(values.restrictCommands);
     }
 
     @Test

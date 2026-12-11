@@ -26,7 +26,11 @@ public record TestActionPayload(Action action, String arg) implements CustomPack
         /** Floor / walls / ceiling block ({@code arg} = block id, empty = default). */
         SET_FLOOR, SET_WALL, SET_CEILING,
         /** Dummy health ({@code arg} = number) / dummy name ({@code arg} = "uuid|name"). */
-        DUMMY_HEALTH, DUMMY_RENAME;
+        DUMMY_HEALTH, DUMMY_RENAME,
+        /** Back to an empty room with the current settings (owner only). */
+        RESET,
+        /** Join that player's test world without an invitation ({@code arg} = player name). */
+        JOIN;
 
         static Action byId(int id) {
             Action[] values = values();

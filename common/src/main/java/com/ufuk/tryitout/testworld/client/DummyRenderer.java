@@ -77,7 +77,7 @@ public final class DummyRenderer {
         pose.translate(x, y, z);
         float bodyYaw = Mth.rotLerp(partialTick, dummy.yBodyRotO, dummy.yBodyRot);
         pose.mulPose(Axis.YP.rotationDegrees(180.0F - bodyYaw));
-        if (dummy.deathTime > 0) {
+        if (dummy.deathTime > 0 && dummy.isDeadOrDying()) {
             float fall = Math.min(1.0F, (dummy.deathTime + partialTick - 1.0F) / 20.0F * 1.6F);
             pose.mulPose(Axis.XP.rotationDegrees(-fall * 90.0F));
         } else if (dummy.hurtTime > 0) {

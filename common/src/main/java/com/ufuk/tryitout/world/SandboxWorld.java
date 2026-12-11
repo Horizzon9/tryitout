@@ -108,6 +108,83 @@ public final class SandboxWorld {
         version++;
     }
 
+    /** A block at {@code pos} changed how it looks (its mesh section must be rebuilt). */
+    public void markChanged(BlockPos pos) {
+        version++;
+        dirtyAround(pos, false);
+    }
+
+    // ---- mesh sections to rebuild (the renderer rebuilds only these, not the whole scene) ----
+
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet dirtySections =
+            new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    private boolean allDirty = true;
+
+    /**
+     * Sections whose mesh may have changed since the last call, or null when every section must be rebuilt.
+     * Clears the list.
+     */
+    @Nullable
+    public long[] takeDirtySections() {
+        if (allDirty) {
+            allDirty = false;
+            dirtySections.clear();
+            return null;
+        }
+        long[] dirty = dirtySections.toLongArray();
+        dirtySections.clear();
+        return dirty;
+    }
+
+    private void markAllDirty() {
+        allDirty = true;
+    }
+
+    /**
+     * Marks the sections a change at {@code pos} can show in: the sections of its 3x3x3 neighbourhood (face
+     * culling, smooth lighting); when it changes light, every section within 1 section sideways, top to bottom
+     * (light spreads 15 blocks, sky light shades the whole column below).
+     */
+    private void dirtyAround(BlockPos pos, boolean light) {
+        if (allDirty) {
+            return;
+        }
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+        if (light) {
+            int minY = Math.min(y, bounds.minY()) - 1;
+            int maxY = Math.max(y, bounds.maxY()) + 1;
+            for (int sx = (x >> 4) - 1; sx <= (x >> 4) + 1; sx++) {
+                for (int sz = (z >> 4) - 1; sz <= (z >> 4) + 1; sz++) {
+                    for (int sy = minY >> 4; sy <= maxY >> 4; sy++) {
+                        dirtySections.add(net.minecraft.core.SectionPos.asLong(sx, sy, sz));
+                    }
+                }
+            }
+            return;
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    dirtySections.add(net.minecraft.core.SectionPos.asLong((x + dx) >> 4, (y + dy) >> 4,
+                            (z + dz) >> 4));
+                }
+            }
+        }
+    }
+
+    /** True when swapping {@code a} for {@code b} can change the light of other blocks. */
+    private static boolean changesLight(BlockState a, BlockState b) {
+        if (a.getLightEmission() != b.getLightEmission()) {
+            return true;
+        }
+        net.minecraft.world.level.BlockGetter empty = net.minecraft.world.level.EmptyBlockGetter.INSTANCE;
+        return a.getLightBlock(empty, BlockPos.ZERO) != b.getLightBlock(empty, BlockPos.ZERO)
+                || a.propagatesSkylightDown(empty, BlockPos.ZERO) != b.propagatesSkylightDown(empty, BlockPos.ZERO)
+                || a.useShapeForLightOcclusion() || b.useShapeForLightOcclusion();
+    }
+
     /** Cells outside the floor box that may hold blocks too (the test walls beside the floor). */
     private final java.util.Set<BlockPos> extraCells = new java.util.HashSet<>();
 
@@ -136,6 +213,7 @@ public final class SandboxWorld {
             return true;
         });
         version++;
+        markAllDirty();
     }
 
     public BlockState getState(BlockPos pos) {
@@ -149,12 +227,14 @@ public final class SandboxWorld {
             return false;
         }
         BlockPos key = pos.immutable();
-        if (state.isAir()) {
-            states.remove(key);
-        } else {
-            states.put(key, state);
+        BlockState old = state.isAir() ? states.remove(key) : states.put(key, state);
+        if (old == null) {
+            old = Blocks.AIR.defaultBlockState();
         }
         version++;
+        if (old != state) {
+            dirtyAround(key, changesLight(old, state));
+        }
         return true;
     }
 
@@ -177,6 +257,7 @@ public final class SandboxWorld {
             previous.setRemoved();
         }
         version++;
+        dirtyAround(key, false);
     }
 
     public void removeBlockEntity(BlockPos pos) {
@@ -184,6 +265,7 @@ public final class SandboxWorld {
         if (removed != null) {
             removed.setRemoved();
             version++;
+            dirtyAround(pos, false);
         }
     }
 
@@ -209,6 +291,7 @@ public final class SandboxWorld {
             return true;
         });
         version++;
+        markAllDirty();
     }
 
     /** Marks every block entity removed; called when the scene closes. */
@@ -220,5 +303,6 @@ public final class SandboxWorld {
         power.clear();
         entities.clear();
         version++;
+        markAllDirty();
     }
 }

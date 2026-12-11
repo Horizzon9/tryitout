@@ -20,6 +20,14 @@ public abstract class TestServerLevelMixin {
         }
     }
 
+    /** An immortal dummy never plays the death animation (some weapons broadcast it themselves). */
+    @Inject(method = "broadcastEntityEvent", at = @At("HEAD"), cancellable = true)
+    private void tryitout$noDummyDeathEvent(net.minecraft.world.entity.Entity entity, byte event, CallbackInfo ci) {
+        if (event == 3 && TestWorld.isImmortalDummy(entity)) {
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "advanceWeatherCycle", at = @At("HEAD"), cancellable = true)
     private void tryitout$keepTestWeather(CallbackInfo ci) {
         if (TestWorld.isTestWorld((ServerLevel) (Object) this)) {

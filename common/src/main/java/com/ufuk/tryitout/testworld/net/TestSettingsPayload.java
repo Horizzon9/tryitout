@@ -38,7 +38,9 @@ public record TestSettingsPayload(int walls, int flags, int time, int weather, i
     public static final int UNLIMITED = 1 << 12;
     /** Server -> client only: the server allows the unlimited switch. */
     public static final int UNLIMITED_ALLOWED = 1 << 13;
-    private static final int ALL_FLAGS = (1 << 14) - 1;
+    /** Server -> client only: commands are not restricted on this server (the room's switch does nothing). */
+    public static final int COMMANDS_FREE = 1 << 14;
+    private static final int ALL_FLAGS = (1 << 15) - 1;
     private static final int MAX_ID = 128;
 
     /** Day time of the fixed presets: day (noon), dusk, night, midnight. */

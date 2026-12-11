@@ -28,16 +28,19 @@ import org.lwjgl.glfw.GLFW;
  * The pocket test room, opened over the current screen. Owns the scene and its renderer: both are created in
  * {@link #init()} and freed in {@link #removed()} (rule 4). Esc returns to the screen it was opened from.
  *
- * <p>Mouse: left drag orbits, right drag pans, wheel zooms. A click (no drag): left breaks, right uses the
- * block or places the held palette item (Shift: always place). T rotates, R resets the camera, 1-9 pick,
- * L shows block light levels, N cycles day / dusk / night.
+ * <p>Mouse: left drag orbits, right drag pans, wheel zooms, middle click turns around a block. A click (no
+ * drag): left breaks, right uses the block or places the held palette item (Shift: always place). Keys (all
+ * rebindable): rotate the block, reset the camera, hotbar keys pick a palette slot. Everything else is on the
+ * icon toolbar; "?" shows the controls.
  */
 public class SandboxScreen extends Screen {
     private static final int MARGIN = 24;
-    private static final int HEADER = 26;
-    private static final int FOOTER = 18;
-    private static final int BUTTON_W = 64;
-    private static final int BUTTON_H = 16;
+    private static final int HEADER = 28;
+    private static final int FOOTER = 8;
+    private static final int TOOL = 18;
+    private static final int TOOL_GAP = 2;
+    /** The controls panel opens by itself once per game session (if the config allows). */
+    private static boolean helpShown;
     private static final double CLICK_SLOP = 3.0;
     /** Shader mods may draw over or skip our off-screen pass; say so instead of failing silently. */
     private static final boolean SHADER_MOD = dev.architectury.platform.Platform.isModLoaded("iris")
@@ -45,6 +48,7 @@ public class SandboxScreen extends Screen {
     /** Ambient presets: day, dusk, pitch-black night (sky contribution of the scene light map). */
     private static final float[] DAYLIGHT = {1.0F, 0.45F, 0.0F};
     private static final String[] DAYLIGHT_KEYS = {"day", "dusk", "night"};
+    private static final String[] DAYLIGHT_ICONS = {"day", "dusk", "night"};
     /** Vanilla sky darkening for the same presets (noon, around sunset, midnight). */
     private static final int[] SKY_DARKEN = {0, 6, 11};
 
@@ -65,11 +69,12 @@ public class SandboxScreen extends Screen {
     @Nullable
     private Button daylightButton;
     @Nullable
-    private Button lightButton;
-    @Nullable
-    private Button modeButton;
+    private Button powerButton;
     @Nullable
     private Button wallButton;
+    /** Power tool: a left click gives a block virtual redstone power (15 / 0) instead of breaking it. */
+    private boolean powerTool;
+    private boolean showHelp;
     /** Wall sides (several at once), ceiling and floor block, as tick boxes. */
     private final DropdownMenu roomMenu = new DropdownMenu();
     /** The size button opens this list (5 x 5 ... 101 x 101) instead of stepping through the sizes. */
@@ -131,51 +136,54 @@ public class SandboxScreen extends Screen {
         if (palette == null) {
             palette = new PaletteBar(target);
         }
-        int right = width - MARGIN - 4;
         int top = MARGIN + 5;
         buttons.clear();
-        buttons.add(addWidget(FlatButton.flat(Component.translatable("tryitout.button.camera"),
-                b -> camera.reset()).bounds(right - BUTTON_W, top, BUTTON_W, BUTTON_H).build()));
-        sizeButton = addWidget(FlatButton.flat(sizeLabel(), b -> {
+        int[] x = {width - MARGIN - 5 - TOOL};
+        java.util.function.Function<FlatButton.Builder, Button> place = builder -> {
+            Button button = addWidget(builder.bounds(x[0], top, TOOL, TOOL).build());
+            buttons.add(button);
+            x[0] -= TOOL + TOOL_GAP;
+            return button;
+        };
+        place.apply(FlatButton.tool("help", Component.translatable("tryitout.tool.help"),
+                b -> showHelp = !showHelp).highlighted(() -> showHelp));
+        place.apply(FlatButton.tool("camera", withKey("tryitout.tool.camera", com.ufuk.tryitout.client.SandboxKeys.CAMERA),
+                b -> camera.reset()));
+        sizeButton = place.apply(FlatButton.tool("size", Component.translatable("tryitout.tool.size"), b -> {
             roomMenu.close();
             sizeMenu.toggle();
-        }).highlighted(sizeMenu::isOpen)
-                .bounds(right - BUTTON_W * 2 - 4, top, BUTTON_W, BUTTON_H).build());
-        buttons.add(sizeButton);
-        buttons.add(addWidget(FlatButton.flat(Component.translatable("tryitout.button.reset"), b -> {
-            if (scene != null) {
-                scene.reset();
-            }
-        }).bounds(right - BUTTON_W * 3 - 8, top, BUTTON_W, BUTTON_H).build()));
-        daylightButton = addWidget(FlatButton.flat(daylightLabel(), b -> cycleDaylight())
-                .bounds(right - BUTTON_W * 4 - 12, top, BUTTON_W, BUTTON_H).build());
-        buttons.add(daylightButton);
-        lightButton = addWidget(FlatButton.flat(lightLabel(), b -> toggleLight())
-                .bounds(right - BUTTON_W * 5 - 16, top, BUTTON_W, BUTTON_H).highlighted(() -> showLight)
-                .tooltip(Component.translatable("tryitout.button.light.tip")).build());
-        buttons.add(lightButton);
-        wallButton = addWidget(FlatButton.flat(Component.translatable("tryitout.button.room"), b -> {
+        }).highlighted(sizeMenu::isOpen));
+        place.apply(FlatButton.tool("reset", Component.translatable("tryitout.tool.reset"), b -> confirmReset()));
+        x[0] -= 4;
+        daylightButton = place.apply(FlatButton.tool("day", Component.translatable("tryitout.tool.daylight"),
+                b -> cycleDaylight()).sprite(() -> DAYLIGHT_ICONS[daylight]));
+        place.apply(FlatButton.tool("light", Component.translatable("tryitout.tool.light"), b -> toggleLight())
+                .highlighted(() -> showLight));
+        powerButton = place.apply(FlatButton.tool("power", Component.translatable("tryitout.tool.power"),
+                b -> powerTool = !powerTool).highlighted(() -> powerTool && !weapon()));
+        if (scene != null && scene.isBlock() && scene.weaponAvailable()) {
+            place.apply(FlatButton.tool("block", Component.translatable("tryitout.tool.mode"), b -> toggleMode())
+                    .sprite(() -> weapon() ? "weapon" : "block"));
+        }
+        wallButton = place.apply(FlatButton.tool("room", Component.translatable("tryitout.tool.room"), b -> {
             sizeMenu.close();
             roomMenu.toggle();
-        })
-                .bounds(right - BUTTON_W * 7 - 24, top, BUTTON_W, BUTTON_H).highlighted(roomMenu::isOpen).build());
-        buttons.add(wallButton);
+        }).highlighted(roomMenu::isOpen));
         buildRoomMenu();
         if (com.ufuk.tryitout.testworld.client.TestClient.available()) {
             boolean inTest = com.ufuk.tryitout.testworld.client.TestClient.inTest();
-            buttons.add(addWidget(FlatButton.flat(Component.translatable(inTest
-                    ? "tryitout.button.test_exit" : "tryitout.button.test_world"),
+            x[0] -= 4;
+            place.apply(FlatButton.tool(inTest ? "leave" : "test_world",
+                    Component.translatable(inTest ? "tryitout.tool.test_exit" : "tryitout.tool.test_world"),
                     b -> {
                         if (inTest) {
                             com.ufuk.tryitout.testworld.client.TestClient.requestExit(null);
                         } else if (scene != null) {
                             minecraft.setScreen(new TestWorldsScreen(this, target, scene.snapshot()));
                         }
-                    })
-                    .bounds(right - BUTTON_W * 8 - 28, top, BUTTON_W, BUTTON_H)
-                    .style(inTest ? FlatButton.Style.DANGER : FlatButton.Style.ACCENT).build()));
+                    }).style(inTest ? FlatButton.Style.DANGER : FlatButton.Style.ACCENT));
         }
-        roomMenu.layout(font, wallButton.getX() + wallButton.getWidth(), top + BUTTON_H, width);
+        roomMenu.layout(font, wallButton.getX() + wallButton.getWidth(), top + TOOL, width);
         if (!sizeMenu.isBuilt()) {
             sizeMenu.title(Component.translatable("tryitout.menu.size"));
             for (int size : com.ufuk.tryitout.world.SandboxBounds.SIZES) {
@@ -186,12 +194,17 @@ public class SandboxScreen extends Screen {
                         });
             }
         }
-        sizeMenu.layout(font, sizeButton.getX() + sizeButton.getWidth(), top + BUTTON_H, width);
-        if (scene != null && scene.isBlock() && scene.weaponAvailable()) {
-            modeButton = addWidget(FlatButton.flat(modeLabel(), b -> toggleMode())
-                    .bounds(right - BUTTON_W * 6 - 20, top, BUTTON_W, BUTTON_H).highlighted(this::weapon).build());
-            buttons.add(modeButton);
+        sizeMenu.layout(font, sizeButton.getX() + sizeButton.getWidth(), top + TOOL, width);
+        if (!helpShown && com.ufuk.tryitout.config.SandboxConfig.get().showControls) {
+            helpShown = true;
+            showHelp = true;
         }
+    }
+
+    /** "Name (key)" for a tool that also has a key. */
+    private static Component withKey(String key, net.minecraft.client.KeyMapping mapping) {
+        return Component.translatable(key).append(Component.literal(" (")
+                .append(mapping.getTranslatedKeyMessage()).append(")").withStyle(ChatFormatting.GRAY));
     }
 
     /** Built once: the rows read the live scene state when drawn. */
@@ -229,57 +242,34 @@ public class SandboxScreen extends Screen {
         return scene != null && scene.weaponMode();
     }
 
-    private Component modeLabel() {
-        return Component.translatable(weapon() ? "tryitout.button.mode.weapon" : "tryitout.button.mode.block");
-    }
-
     /** Block editing <-> weapon test for block items (other items are always in weapon mode). */
     private void toggleMode() {
         if (scene == null) {
             return;
         }
         scene.setWeaponMode(!scene.weaponMode());
-        if (modeButton != null) {
-            modeButton.setMessage(modeLabel());
-        }
-        if (sizeButton != null) {
-            sizeButton.setMessage(sizeLabel());
-        }
+        powerTool = false;
         if (camera != null) {
             camera.setDefaultDistance(SandboxCamera.distanceFor(currentSize()));
             camera.reset();
         }
     }
 
-    private Component daylightLabel() {
-        return Component.translatable("tryitout.button.daylight." + DAYLIGHT_KEYS[daylight]);
-    }
-
-    private Component lightLabel() {
-        return Component.translatable(showLight ? "tryitout.button.light.on" : "tryitout.button.light.off");
-    }
-
     private void cycleDaylight() {
         daylight = (daylight + 1) % DAYLIGHT.length;
         if (daylightButton != null) {
-            daylightButton.setMessage(daylightLabel());
+            daylightButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                    Component.translatable("tryitout.tool.daylight").append(": ")
+                            .append(Component.translatable("tryitout.button.daylight." + DAYLIGHT_KEYS[daylight]))));
         }
     }
 
     private void toggleLight() {
         showLight = !showLight;
-        if (lightButton != null) {
-            lightButton.setMessage(lightLabel());
-        }
     }
 
     private int currentSize() {
         return scene == null ? 5 : scene.world().bounds().size();
-    }
-
-    private Component sizeLabel() {
-        int size = currentSize();
-        return Component.translatable("tryitout.button.size", size, size);
     }
 
     private void setSize(int size) {
@@ -289,9 +279,6 @@ public class SandboxScreen extends Screen {
         scene.setSize(size);
         camera.setDefaultDistance(SandboxCamera.distanceFor(currentSize()));
         camera.reset();
-        if (sizeButton != null) {
-            sizeButton.setMessage(sizeLabel());
-        }
     }
 
     // ---- layout ----
@@ -380,30 +367,46 @@ public class SandboxScreen extends Screen {
 
     // ---- rendering ----
 
-    /**
-     * The controls line as key chips: "[Wheel] zoom  [T] rotate ...", from the "key: what it does · ..." text.
-     * What does not fit before {@code maxX} ends with "…".
-     */
-    private void renderControlChips(GuiGraphics graphics, int x, int y, int maxX) {
-        String[] parts = Component.translatable("tryitout.screen.controls").getString().split(" · ");
-        for (String part : parts) {
-            int colon = part.indexOf(": ");
-            String key = colon < 0 ? part : part.substring(0, colon);
-            String what = colon < 0 ? "" : part.substring(colon + 2);
-            int chipW = font.width(key) + 6;
-            int width = chipW + 3 + font.width(what) + 8;
-            if (x + width > maxX) {
-                graphics.drawString(font, "…", x, y + 2, com.ufuk.tryitout.screen.ui.UiTheme.MUTED, false);
-                return;
-            }
-            com.ufuk.tryitout.screen.ui.UiTheme.box(graphics, x, y, chipW, 11,
-                    com.ufuk.tryitout.screen.ui.UiTheme.BUTTON);
-            com.ufuk.tryitout.screen.ui.UiTheme.outline(graphics, x, y, chipW, 11,
-                    com.ufuk.tryitout.screen.ui.UiTheme.BUTTON_BORDER);
-            graphics.drawString(font, key, x + 3, y + 2, com.ufuk.tryitout.screen.ui.UiTheme.TEXT, false);
-            graphics.drawString(font, what, x + chipW + 3, y + 2, com.ufuk.tryitout.screen.ui.UiTheme.MUTED, false);
-            x += width;
+    /** The controls, opened with "?": what the mouse does and the (rebindable) keys. */
+    private void renderHelp(GuiGraphics graphics) {
+        net.minecraft.client.KeyMapping[] hotbar = minecraft.options.keyHotbarSlots;
+        Component slots = Component.empty().append(hotbar[0].getTranslatedKeyMessage()).append("-")
+                .append(hotbar[8].getTranslatedKeyMessage());
+        Component[][] lines = {
+                {Component.translatable("tryitout.help.left"), Component.translatable("tryitout.help.left.what")},
+                {Component.translatable("tryitout.help.right"), Component.translatable("tryitout.help.right.what")},
+                {Component.translatable("tryitout.help.drag"), Component.translatable("tryitout.help.drag.what")},
+                {Component.translatable("tryitout.help.right_drag"), Component.translatable("tryitout.help.right_drag.what")},
+                {Component.translatable("tryitout.help.wheel"), Component.translatable("tryitout.help.wheel.what")},
+                {Component.translatable("tryitout.help.middle"), Component.translatable("tryitout.help.middle.what")},
+                {Component.translatable("tryitout.help.shift"), Component.translatable("tryitout.help.shift.what")},
+                {com.ufuk.tryitout.client.SandboxKeys.ROTATE.getTranslatedKeyMessage(), Component.translatable("tryitout.help.rotate")},
+                {com.ufuk.tryitout.client.SandboxKeys.CAMERA.getTranslatedKeyMessage(), Component.translatable("tryitout.help.camera")},
+                {slots, Component.translatable("tryitout.help.slots")},
+                {Component.translatable("tryitout.help.ctrl_wheel"), Component.translatable("tryitout.help.ctrl_wheel.what")},
+        };
+        int keyW = 0;
+        int whatW = 0;
+        for (Component[] line : lines) {
+            keyW = Math.max(keyW, font.width(line[0]));
+            whatW = Math.max(whatW, font.width(line[1]));
         }
+        int w = keyW + whatW + 26;
+        int h = lines.length * 12 + 26;
+        int x = viewRight() - w - 6;
+        int y = viewTop() + 6;
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, 300);
+        com.ufuk.tryitout.screen.ui.UiTheme.panel(graphics, x, y, w, h);
+        graphics.drawString(font, Component.translatable("tryitout.tool.help"), x + 8, y + 7,
+                com.ufuk.tryitout.screen.ui.UiTheme.ACCENT, true);
+        int ly = y + 20;
+        for (Component[] line : lines) {
+            graphics.drawString(font, line[0], x + 8, ly, com.ufuk.tryitout.screen.ui.UiTheme.TEXT, true);
+            graphics.drawString(font, line[1], x + 16 + keyW, ly, com.ufuk.tryitout.screen.ui.UiTheme.MUTED, false);
+            ly += 12;
+        }
+        graphics.pose().popPose();
     }
 
     /**
@@ -418,17 +421,19 @@ public class SandboxScreen extends Screen {
             }
         }
         int room = limit - 6 - x;
-        Component full = Component.translatable("tryitout.screen.shader_warning");
-        String text = full.getString();
-        if (font.width(text) > room) {
-            String cut = font.plainSubstrByWidth(text, Math.max(0, room - font.width("…")));
-            text = cut.length() <= 2 ? "⚠" : cut.stripTrailing() + "…";
-        }
-        if (room < font.width("⚠")) {
+        if (room < 10) {
             return;
         }
-        graphics.drawString(font, Component.literal(text).withStyle(ChatFormatting.GOLD), x, y, 0xFFFFFF);
-        if (!text.equals(full.getString()) && mouseX >= x && mouseX < x + font.width(text)
+        com.ufuk.tryitout.screen.ui.UiTheme.icon(graphics, "warning", x, y, 8);
+        Component full = Component.translatable("tryitout.screen.shader_warning");
+        String text = full.getString();
+        int textRoom = room - 11;
+        if (font.width(text) > textRoom) {
+            String cut = font.plainSubstrByWidth(text, Math.max(0, textRoom - font.width("...")));
+            text = cut.length() <= 2 ? "" : cut.stripTrailing() + "...";
+        }
+        graphics.drawString(font, Component.literal(text).withStyle(ChatFormatting.GOLD), x + 11, y, 0xFFFFFF);
+        if (!text.equals(full.getString()) && mouseX >= x && mouseX < x + 11 + font.width(text)
                 && mouseY >= y - 1 && mouseY < y + 9) {
             graphics.renderTooltip(font, full, mouseX, mouseY);
         }
@@ -443,11 +448,13 @@ public class SandboxScreen extends Screen {
         // Not super.render(): widgets are drawn after the scene image (and the blur may run only once).
         renderBackground(graphics, mouseX, mouseY, partialTick);
         com.ufuk.tryitout.screen.ui.UiTheme.panel(graphics, left, top, right - left, bottom - top);
-        graphics.fill(left + 1, top + 26, right - 1, top + 27, com.ufuk.tryitout.screen.ui.UiTheme.PANEL_BORDER);
-        graphics.renderItem(target, left + 6, top + 5);
-        graphics.drawString(font, target.getHoverName(), left + 26, top + 9, 0xFFFFFF);
+        com.ufuk.tryitout.screen.ui.UiTheme.field(graphics, viewLeft() - 2, viewTop() - 2, viewWidth() + 4,
+                viewHeight() + 4);
+        graphics.renderItem(target, left + 7, top + 6);
+        graphics.drawString(font, target.getHoverName(), left + 27, top + 10, com.ufuk.tryitout.screen.ui.UiTheme.TEXT,
+                true);
         if (SHADER_MOD) {
-            renderShaderWarning(graphics, left + 26 + font.width(target.getHoverName()) + 10, top + 9, mouseX, mouseY);
+            renderShaderWarning(graphics, left + 27 + font.width(target.getHoverName()) + 10, top + 10, mouseX, mouseY);
         }
 
         if (scene != null && renderer != null && camera != null) {
@@ -482,16 +489,18 @@ public class SandboxScreen extends Screen {
             graphics.drawCenteredString(font, Component.translatable("tryitout.screen.failed")
                     .withStyle(ChatFormatting.RED), width / 2, height / 2, 0xFFFFFF);
         }
-        graphics.renderOutline(viewLeft() - 1, viewTop() - 1, viewWidth() + 2, viewHeight() + 2, 0xFF3A3A3A);
+        if (showHelp) {
+            renderHelp(graphics);
+        }
+        if (powerButton != null) {
+            powerButton.active = !weapon(); // virtual power is a block-mode tool
+        }
         for (Button button : buttons) {
             button.render(graphics, mouseX, mouseY, partialTick);
         }
         roomMenu.render(graphics, font, mouseX, mouseY);
         sizeMenu.render(graphics, font, mouseX, mouseY);
-        if (com.ufuk.tryitout.config.SandboxConfig.get().showControls) {
-            renderControlChips(graphics, left + 6, bottom - 14, right - 6);
-        }
-        renderBadges(graphics, mouseX, mouseY, right, bottom);
+        renderBadges(graphics, mouseX, mouseY, viewRight() - 4, viewBottom() - 4);
     }
 
     /** Small red markers on every virtually powered block. */
@@ -510,8 +519,10 @@ public class SandboxScreen extends Screen {
             }
             int sx = Math.round(viewLeft() + (clip.x / clip.w * 0.5F + 0.5F) * viewWidth());
             int sy = Math.round(viewTop() + (0.5F - clip.y / clip.w * 0.5F) * viewHeight());
-            String label = "\u26A1" + entry.getValue();
-            graphics.drawString(font, label, sx - font.width(label) / 2, sy - 4, 0xFF4040, true);
+            String label = String.valueOf(entry.getValue());
+            int w = 9 + font.width(label);
+            com.ufuk.tryitout.screen.ui.UiTheme.icon(graphics, "power", sx - w / 2, sy - 4, 8);
+            graphics.drawString(font, label, sx - w / 2 + 9, sy - 4, 0xFF4040, true);
         }
         graphics.disableScissor();
     }
@@ -552,33 +563,31 @@ public class SandboxScreen extends Screen {
         graphics.drawString(font, text, viewLeft() + 4, viewTop() + 4, 0xFFFFFF);
     }
 
-    /** Warning badges: faults (with tooltip) and blocked packets. */
+    /** Warning badges in the bottom-right corner of the view: faults (with tooltip), blocked packets, skipped ticks. */
     private void renderBadges(GuiGraphics graphics, int mouseX, int mouseY, int right, int bottom) {
-        int x = right - 6;
-        int y = bottom - 13;
+        int x = right;
+        int y = bottom - 9;
         int blocked = SandboxGuard.blockedCount() - blockedAtOpen;
         if (blocked > 0) {
-            Component text = Component.translatable("tryitout.badge.packets", blocked).withStyle(ChatFormatting.GOLD);
-            x -= font.width(text);
-            graphics.drawString(font, text, x, y, 0xFFFFFF);
-            x -= 8;
+            x = badge(graphics, "packet", String.valueOf(blocked), 0xFFF2B33D, x, y);
+            if (over(mouseX, mouseY, x, y)) {
+                graphics.renderTooltip(font, Component.translatable("tryitout.badge.packets", blocked), mouseX, mouseY);
+            }
         }
         if (scene != null && scene.ticker().skippedTicks() > 0) {
-            Component skipped = Component.translatable("tryitout.badge.skipped_ticks", scene.ticker().skippedTicks())
-                    .withStyle(ChatFormatting.GRAY);
-            x -= font.width(skipped);
-            graphics.drawString(font, skipped, x, y, 0xFFFFFF);
-            x -= 8;
+            int skipped = scene.ticker().skippedTicks();
+            x = badge(graphics, "reset", String.valueOf(skipped), com.ufuk.tryitout.screen.ui.UiTheme.MUTED, x, y);
+            if (over(mouseX, mouseY, x, y)) {
+                graphics.renderTooltip(font, Component.translatable("tryitout.badge.skipped_ticks", skipped), mouseX,
+                        mouseY);
+            }
         }
         if (scene == null || scene.faults().count() == 0) {
             return;
         }
         FaultRegistry faults = scene.faults();
-        Component text = Component.translatable("tryitout.badge.faults", faults.count()).withStyle(ChatFormatting.YELLOW);
-        int w = font.width(text);
-        x -= w;
-        graphics.drawString(font, text, x, y, 0xFFFFFF);
-        if (mouseX >= x && mouseX < x + w && mouseY >= y - 2 && mouseY < y + 10) {
+        x = badge(graphics, "warning", String.valueOf(faults.count()), 0xFFFFE070, x, y);
+        if (over(mouseX, mouseY, x, y)) {
             List<Component> lines = new ArrayList<>();
             lines.add(Component.translatable("tryitout.badge.faults_title").withStyle(ChatFormatting.YELLOW));
             for (FaultRegistry.Fault fault : faults.all()) {
@@ -587,6 +596,19 @@ public class SandboxScreen extends Screen {
             }
             graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
         }
+    }
+
+    /** One badge (icon + number) ending at {@code right}; returns its left edge. */
+    private int badge(GuiGraphics graphics, String icon, String text, int color, int right, int y) {
+        int w = 10 + font.width(text);
+        int x = right - w;
+        com.ufuk.tryitout.screen.ui.UiTheme.icon(graphics, icon, x, y, 8);
+        graphics.drawString(font, text, x + 10, y, color, true);
+        return x - 8;
+    }
+
+    private boolean over(int mouseX, int mouseY, int badgeLeft, int y) {
+        return mouseX >= badgeLeft + 8 && mouseX < badgeLeft + 8 + 40 && mouseY >= y - 1 && mouseY < y + 9;
     }
 
     // ---- input ----
@@ -657,13 +679,25 @@ public class SandboxScreen extends Screen {
             return;
         }
         BlockHitResult hit = pick(mouseX, mouseY);
+        if (powerTool && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (hit != null && scene != null) {
+                BlockPos pos = hit.getBlockPos();
+                int value = scene.world().power(pos) > 0 ? 0 : 15;
+                scene.setPower(pos, value);
+                TryItOutClient.LOGGER.info("TryItOut: power tool {} -> {} (now {})", pos.toShortString(), value,
+                        scene.world().power(pos));
+            } else {
+                TryItOutClient.LOGGER.info("TryItOut: power tool click hit no block");
+            }
+            return;
+        }
         if (scene != null && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && removeDecoration(mouseX, mouseY, hit)) {
             return;
         }
         if (hit == null || scene == null || camera == null || palette == null) {
             return;
         }
-        scene.editor().aim(SceneMath.eye(view()), hit.getLocation());
+        scene.editor().aimAtFace(hit);
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             scene.editor().breakBlock(hit.getBlockPos());
         } else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
@@ -708,15 +742,6 @@ public class SandboxScreen extends Screen {
         }
     }
 
-    /** V: toggles 15 / 0 virtual power on the hovered block. */
-    private void togglePower() {
-        if (scene == null || hover == null) {
-            return;
-        }
-        BlockPos pos = hover.getBlockPos();
-        scene.setPower(pos, scene.world().power(pos) > 0 ? 0 : 15);
-    }
-
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (scene != null && hover != null && hasControlDown() && scrollY != 0) {
@@ -733,7 +758,13 @@ public class SandboxScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_R && camera != null) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && (showHelp || roomMenu.isOpen() || sizeMenu.isOpen())) {
+            showHelp = false;
+            roomMenu.close();
+            sizeMenu.close();
+            return true;
+        }
+        if (com.ufuk.tryitout.client.SandboxKeys.CAMERA.matches(keyCode, scanCode) && camera != null) {
             camera.reset();
             return true;
         }
@@ -742,29 +773,18 @@ public class SandboxScreen extends Screen {
             scene.rig().moveDummy(keyCode == GLFW.GLFW_KEY_UP ? step : -step);
             return true;
         }
-        if (keyCode == GLFW.GLFW_KEY_V) {
-            togglePower();
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_L) {
-            toggleLight();
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_N) {
-            cycleDaylight();
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_T && scene != null && hover != null) {
+        if (com.ufuk.tryitout.client.SandboxKeys.ROTATE.matches(keyCode, scanCode) && scene != null && hover != null) {
             scene.editor().rotate(hover.getBlockPos());
             return true;
         }
-        if (keyCode == GLFW.GLFW_KEY_B && palette != null) {
-            openBlockPicker();
-            return true;
-        }
-        if (keyCode >= GLFW.GLFW_KEY_1 && keyCode <= GLFW.GLFW_KEY_9 && palette != null) {
-            palette.select(keyCode - GLFW.GLFW_KEY_1);
-            return true;
+        if (palette != null && minecraft != null) {
+            net.minecraft.client.KeyMapping[] hotbar = minecraft.options.keyHotbarSlots;
+            for (int i = 0; i < hotbar.length; i++) {
+                if (hotbar[i].matches(keyCode, scanCode)) {
+                    palette.select(i);
+                    return true;
+                }
+            }
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
@@ -776,6 +796,20 @@ public class SandboxScreen extends Screen {
         if (minecraft != null) {
             minecraft.setScreen(parent);
         }
+    }
+
+    /** Clearing the room asks first (like leaving the test world); "No" keeps everything. */
+    private void confirmReset() {
+        if (minecraft == null || scene == null) {
+            return;
+        }
+        suspendForChild();
+        minecraft.setScreen(new ConfirmDialogScreen(this, this, Component.translatable("tryitout.tool.reset"),
+                Component.translatable("tryitout.tool.reset.confirm"), () -> {
+                    if (scene != null) {
+                        scene.reset();
+                    }
+                }));
     }
 
     /** Block list (search, every placeable block): the picked block goes into the palette and is selected. */

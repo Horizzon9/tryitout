@@ -29,6 +29,7 @@ abstract class ScreenOnlyKeyMixin {
 
     private static boolean isScreenOnly(String name) {
         return name.equals("key.tryitout.hold_open") || name.equals("key.tryitout.ponder_test_world")
-                || name.equals("key.tryitout.ponder_scene");
+                || name.equals("key.tryitout.ponder_scene")
+                || name.equals("key.tryitout.rotate") || name.equals("key.tryitout.camera_reset");
     }
 }

@@ -3,7 +3,7 @@
   "id": "tryitout",
   "version": "${version}",
   "name": "TryItOut",
-  "description": "A pocket test room: preview any block or item in an isolated live scene without leaving your world. With the mod on the server too, a separate test world can be used.",
+  "description": "A pocket test room: preview any block or item in an isolated live scene without leaving your world. Required on both the server and the client; includes a separate test world.",
   "authors": [
     "ufuk"
   ],

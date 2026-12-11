@@ -28,7 +28,7 @@ import net.minecraft.world.item.enchantment.effects.EnchantmentValueEffect;
  * Bane: arthropods) are listed separately.
  */
 public record CombatStats(double damage, double attackSpeed, double reach, double enchantBonus,
-        List<EnchantLine> enchants, List<AttributeLine> others) {
+        List<EnchantLine> enchants, List<AttributeLine> others, @org.jetbrains.annotations.Nullable ModdedMelee modded) {
 
     public record EnchantLine(Component name, double bonus, boolean conditional) {
     }
@@ -44,8 +44,25 @@ public record CombatStats(double damage, double attackSpeed, double reach, doubl
         return CombatMath.damage(damage, enchantBonus, 1.0, true);
     }
 
+    /** Damage multiplier of the {@code index}-th attack of a combo (1 without a weapon framework). */
+    public double comboMultiplier(int index) {
+        return modded == null ? 1.0 : modded.multiplier(index);
+    }
+
+    /** Average over the combo, so DPS matches a full combo. */
+    public double averageComboMultiplier() {
+        if (modded == null) {
+            return 1.0;
+        }
+        double sum = 0.0;
+        for (double value : modded.combo()) {
+            sum += value;
+        }
+        return sum / modded.combo().length;
+    }
+
     public double dps() {
-        return CombatMath.dps(fullDamage(), attackSpeed);
+        return CombatMath.dps(fullDamage() * averageComboMultiplier(), attackSpeed);
     }
 
     public double cooldownSeconds() {
@@ -79,7 +96,12 @@ public record CombatStats(double damage, double attackSpeed, double reach, doubl
 
         List<EnchantLine> enchants = new ArrayList<>();
         double bonus = enchantmentDamage(stack, enchants);
-        return new CombatStats(damage, speed, reach, bonus, List.copyOf(enchants), List.copyOf(others));
+        // Weapon frameworks (Better Combat) set their own reach and combo multipliers.
+        ModdedMelee modded = ModdedMelee.of(stack);
+        if (modded != null) {
+            reach = modded.reach(reach);
+        }
+        return new CombatStats(damage, speed, reach, bonus, List.copyOf(enchants), List.copyOf(others), modded);
     }
 
     private static AttributeInstance instance(Map<Holder<Attribute>, AttributeInstance> map, Player base,

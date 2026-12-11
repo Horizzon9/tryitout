@@ -206,7 +206,7 @@ public final class SandboxScene {
      */
     public void setPower(BlockPos pos, int value) {
         // The floor may be powered too: thin parts (dust, rails) are often hard to hit, the block under them is not.
-        if (!world.bounds().contains(pos.getX(), pos.getY(), pos.getZ())) {
+        if (!world.accepts(pos)) {
             return;
         }
         world.setPower(pos, value);

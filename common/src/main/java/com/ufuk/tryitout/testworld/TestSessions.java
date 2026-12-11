@@ -35,13 +35,61 @@ public final class TestSessions {
     /** Cache of the live states; the files stay the source of truth. */
     private static final Map<UUID, SessionStore.Session> active = new HashMap<>();
 
+    /**
+     * Owner sessions in the test world with their area and allowed space, for the hot lookups (collision of every
+     * moving entity, explosions, fluids, falling floor blocks, dummies). Rebuilt at most once per tick or when the
+     * sessions change, instead of reading the room NBT and allocating boxes on every call.
+     */
+    private record AreaEntry(SessionStore.Session session, TestArea area, int[] limits, double[] outer) {
+    }
+
+    private static AreaEntry[] areaCache = new AreaEntry[0];
+    private static int areaCacheTick = Integer.MIN_VALUE;
+
+    /** Forgets the cached areas (sessions or their room settings changed). */
+    static void invalidateAreas() {
+        areaCacheTick = Integer.MIN_VALUE;
+    }
+
+    private static AreaEntry[] areas() {
+        int tick = server == null ? 0 : server.getTickCount();
+        if (tick != areaCacheTick) {
+            java.util.List<AreaEntry> list = new java.util.ArrayList<>(active.size());
+            for (SessionStore.Session session : active.values()) {
+                if (session.state() == SessionState.IN_TEST && !isGuest(session)) {
+                    TestArea area = area(session);
+                    int[] limits = area.limits(unlimited(session));
+                    list.add(new AreaEntry(session, area, limits, outer(limits)));
+                }
+            }
+            areaCache = list.toArray(new AreaEntry[0]);
+            areaCacheTick = tick;
+        }
+        return areaCache;
+    }
+
+    private static void putActive(UUID id, SessionStore.Session session) {
+        active.put(id, session);
+        invalidateAreas();
+    }
+
+    private static void removeActive(UUID id) {
+        active.remove(id);
+        invalidateAreas();
+    }
+
+    private static void clearActive() {
+        active.clear();
+        invalidateAreas();
+    }
+
     private TestSessions() {
     }
 
     static void onServerStarted(MinecraftServer started) {
         server = started;
         store = new SessionStore(started);
-        active.clear();
+        clearActive();
         lastHurt.clear();
         pendingDone.clear();
         deathProfiles.clear();
@@ -51,7 +99,7 @@ public final class TestSessions {
         flushPending();
         server = null;
         store = null;
-        active.clear();
+        clearActive();
         lastHurt.clear();
     }
 
@@ -124,12 +172,43 @@ public final class TestSessions {
         try {
             int slot = store.slotFor(player.getUUID());
             CompoundTag profile = save.get().getCompound("Profile").copy();
-            begin(player, slot, room, area -> {
+            CompoundTag world = room.getCompound(WORLD_SETTINGS);
+            room.remove(WORLD_SETTINGS);
+            boolean entered = begin(player, slot, room, area -> {
                 TestAreaBuilder.reset(testLevel, area, settings, room);
                 TestSaves.place(testLevel, area, save.get());
             }, profile.isEmpty() ? null : profile, net.minecraft.world.item.ItemStack.EMPTY, false);
+            if (entered && !world.isEmpty()) {
+                applyWorldSettings(player, world);
+            }
         } catch (IOException e) {
             TryItOut.LOGGER.error("TryItOut: no test area slot for {}", player.getGameProfile().getName(), e);
+        }
+    }
+
+    /** Saved worlds keep the test dimension's time, weather and nature rules too (the room has the rest). */
+    private static final String WORLD_SETTINGS = "World";
+
+    private static CompoundTag worldSettings() {
+        CompoundTag world = new CompoundTag();
+        world.putInt("Time", TestClock.timeSetting());
+        world.putInt("Weather", TestClock.weather());
+        world.putBoolean("MobSpawning", TestRules.mobSpawning());
+        world.putBoolean("FireSpread", TestRules.fireSpread());
+        world.putBoolean("RandomTicks", TestRules.randomTicks());
+        world.putBoolean("KeepInventory", TestRules.keepInventory());
+        return world;
+    }
+
+    /** Back as saved (time and weather are shared by the whole test dimension: the last world entered wins). */
+    private static void applyWorldSettings(ServerPlayer player, CompoundTag world) {
+        TestClock.setTime(player.server, world.getInt("Time"));
+        TestClock.setWeather(player.server, world.getInt("Weather"));
+        TestRules.set(world.getBoolean("MobSpawning"), world.getBoolean("FireSpread"),
+                world.getBoolean("RandomTicks"), world.getBoolean("KeepInventory"));
+        SessionStore.Session session = active.get(player.getUUID());
+        if (session != null) {
+            TestNetwork.sendSettings(player, settingsOf(player, session));
         }
     }
 
@@ -178,13 +257,16 @@ public final class TestSessions {
                     player.level().dimension().location().toString(), player.getX(), player.getY(), player.getZ(),
                     player.getYRot(), player.getXRot(), room.copy());
             store.save(id, session); // the real profile is on disk before anything changes
-            active.put(id, session);
+            putActive(id, session);
             TestArea area = area(session);
             if (build != null) {
                 build.accept(area);
             }
             TestProfiles.apply(player, testProfile != null ? testProfile
                     : TestProfiles.blankTestProfile(real, player.getMaxHealth()));
+            if (testProfile == null) {
+                CuriosCompat.clear(player); // a fresh test character wears no copies of the real curios
+            }
             player.addTag(OWNER_TAG + id); // gone again when the real NBT is loaded back
             giveTarget(player, target);
             double[] spawn = TestAreaBuilder.safeCentre(testLevel, area);
@@ -199,7 +281,7 @@ public final class TestSessions {
             }
             session = new SessionStore.Session(SessionState.IN_TEST, slot, real, session.realDimension(), session.x(),
                     session.y(), session.z(), session.yaw(), session.pitch(), liveRoom);
-            active.put(id, session);
+            putActive(id, session);
             store.save(id, session);
             if (body != null && !realLevel.addFreshEntity(body)) {
                 TryItOut.LOGGER.warn("TryItOut: the body of {} could not be placed",
@@ -233,7 +315,55 @@ public final class TestSessions {
                 && TestServerConfig.get().saveLimit > 0;
         String current = session == null ? "" : session.room().getString("SavedAs");
         TestNetwork.sendSaves(player, new com.ufuk.tryitout.testworld.net.TestSavesPayload(
-                TestSaves.list(player.server, player.getUUID()), TestServerConfig.get().saveLimit, current, canSave));
+                TestSaves.list(player.server, player.getUUID()), TestServerConfig.get().saveLimit, current, canSave,
+                session == null ? joinableHosts(player) : java.util.List.of()));
+    }
+
+    /** Names of the online players whose test world {@code player} may join directly (owners, not guests). */
+    public static java.util.List<String> joinableHosts(ServerPlayer player) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        if (!TestServerConfig.get().allowFriends || !TestServerConfig.get().allowDirectJoin) {
+            return names;
+        }
+        for (ServerPlayer other : player.server.getPlayerList().getPlayers()) {
+            SessionStore.Session session = active.get(other.getUUID());
+            if (other != player && session != null && session.state() == SessionState.IN_TEST && !isGuest(session)
+                    && names.size() < 64) {
+                names.add(other.getGameProfile().getName());
+            }
+        }
+        return names;
+    }
+
+    /**
+     * {@code /tryitout join <player>} or the list in the test worlds screen: joins that player's test world without
+     * an invitation (server config allowDirectJoin). A guest's name leads to their host's world.
+     */
+    public static int joinDirect(ServerPlayer player, String hostName) {
+        if (!TestServerConfig.get().allowFriends || !TestServerConfig.get().allowDirectJoin) {
+            TestNetwork.send(player, new TestStatusPayload(isInTest(player), "tryitout.test.join.disabled"));
+            return 0;
+        }
+        ServerPlayer host = player.server.getPlayerList().getPlayerByName(hostName.trim());
+        SessionStore.Session hostSession = host == null ? null : active.get(host.getUUID());
+        if (hostSession != null && isGuest(hostSession)) {
+            try {
+                host = player.server.getPlayerList().getPlayer(UUID.fromString(hostSession.room().getString("Host")));
+            } catch (IllegalArgumentException e) {
+                host = null;
+            }
+            hostSession = host == null ? null : active.get(host.getUUID());
+        }
+        if (host == null || host == player || hostSession == null || hostSession.state() != SessionState.IN_TEST) {
+            TestNetwork.send(player, new TestStatusPayload(isInTest(player), "tryitout.test.join.not_in_test"));
+            return 0;
+        }
+        if (active.containsKey(player.getUUID())) {
+            TestNetwork.send(player, new TestStatusPayload(true, "tryitout.test.join.already"));
+            return 0;
+        }
+        enterAsGuest(player, host);
+        return 1;
     }
 
     /** Saves the test world as it is now (blocks, entities, test character) under {@code rawName}. */
@@ -249,34 +379,87 @@ public final class TestSessions {
                 ? (session.room().getString("SavedAs").isEmpty() ? QUICK_SAVE : session.room().getString("SavedAs"))
                 : TestSaves.cleanName(rawName);
         int limit = TestServerConfig.get().saveLimit;
-        if (name.isEmpty()) {
+        boolean typed = rawName != null && !rawName.isBlank();
+        if (name.isEmpty() || (typed && name.equalsIgnoreCase(AUTO_SAVE))) {
             TestNetwork.send(player, new TestStatusPayload(true, "tryitout.test.save.bad_name"));
             return;
         }
         if (!TestSaves.exists(player.server, player.getUUID(), name)
-                && TestSaves.list(player.server, player.getUUID()).size() >= limit) {
+                && countedSaves(player) >= limit) {
             TestNetwork.send(player, new TestStatusPayload(true, "tryitout.test.save.limit"));
             return;
         }
-        try {
-            CompoundTag room = session.room().copy();
-            room.remove("Body");
-            room.remove("SavedAs");
-            TestSaves.save(player.server, player.getUUID(), name, room, TestProfiles.capture(player), testLevel,
-                    area(session));
-            CompoundTag live = session.room();
-            live.putString("SavedAs", name);
-            store.save(player.getUUID(), session);
+        if (write(player, session, testLevel, name)) {
+            session.room().putString("SavedAs", name);
+            try {
+                store.save(player.getUUID(), session);
+            } catch (IOException e) {
+                TryItOut.LOGGER.warn("TryItOut: could not record the save name of {}",
+                        player.getGameProfile().getName(), e);
+            }
             TestNetwork.send(player, new TestStatusPayload(true, "tryitout.test.save.done"));
             if (SableCompat.shipCount(testLevel, area(session)) > 0) {
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                         "tryitout.test.save.ships"), false);
             }
             sendSaves(player);
+        } else {
+            TestNetwork.send(player, new TestStatusPayload(true, "tryitout.test.save.failed"));
+        }
+    }
+
+    /** Name of the save written on every normal exit (outside the save limit, always overwritten). */
+    static final String AUTO_SAVE = "Auto save";
+    /** Server tick of each owner's last save (an exit right after "Save and leave" does not save twice). */
+    private static final Map<UUID, Integer> lastSave = new HashMap<>();
+
+    /** Saves that count against the limit (the automatic one does not). */
+    private static int countedSaves(ServerPlayer player) {
+        int count = 0;
+        for (String saved : TestSaves.list(player.server, player.getUUID())) {
+            if (!saved.equalsIgnoreCase(AUTO_SAVE)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Leaving the test world normally (not by closing the game) keeps it: the owner's world, with its settings and
+     * test character, goes into the "Auto save" slot (server config autoSaveOnExit; never over a named save).
+     */
+    private static void autoSave(ServerPlayer player, SessionStore.Session session) {
+        ServerLevel testLevel = player.server.getLevel(TestWorld.DIMENSION);
+        Integer last = lastSave.get(player.getUUID());
+        if (!TestServerConfig.get().autoSaveOnExit || TestServerConfig.get().saveLimit <= 0 || testLevel == null
+                || isGuest(session) || (last != null && player.server.getTickCount() - last < 60)) {
+            return;
+        }
+        if (write(player, session, testLevel, AUTO_SAVE)) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("tryitout.test.save.auto"),
+                    false);
+        }
+    }
+
+    /** Writes the save file: room settings, test dimension settings, test character, blocks and entities. */
+    private static boolean write(ServerPlayer player, SessionStore.Session session, ServerLevel testLevel,
+            String name) {
+        try {
+            CompoundTag room = session.room().copy();
+            room.remove("Body");
+            room.remove("SavedAs");
+            room.remove(USED);
+            room.remove(TestDirtyChunks.KEY);
+            room.put(WORLD_SETTINGS, worldSettings());
+            long[] changed = TestDirtyChunks.chunks(player.server, session.slot(), session.room()).toLongArray();
+            TestSaves.save(player.server, player.getUUID(), name, room, TestProfiles.capture(player), testLevel,
+                    area(session), changed, session.slot());
+            lastSave.put(player.getUUID(), player.server.getTickCount());
+            return true;
         } catch (IOException | RuntimeException e) {
             TryItOut.LOGGER.error("TryItOut: saving the test world of {} failed",
                     player.getGameProfile().getName(), e);
-            TestNetwork.send(player, new TestStatusPayload(true, "tryitout.test.save.failed"));
+            return false;
         }
     }
 
@@ -341,11 +524,29 @@ public final class TestSessions {
             return;
         }
         player.getInventory().selected = 0;
-        player.getInventory().setItem(0, target.copyWithCount(1));
+        player.getInventory().setItem(0, withoutStorageLinks(player, target.copyWithCount(1)));
         player.inventoryMenu.broadcastChanges();
     }
 
     /** Anything that is not placed as a block (swords, axes, bows, tridents...) gets a dummy on entry. */
+    /**
+     * The item as it goes into the test world: a copy of a real backpack (or any item pointing at storage kept
+     * elsewhere by a UUID) would open the real storage, so those links are cut and it becomes a new, empty one.
+     */
+    private static net.minecraft.world.item.ItemStack withoutStorageLinks(ServerPlayer player,
+            net.minecraft.world.item.ItemStack stack) {
+        try {
+            net.minecraft.nbt.Tag saved = stack.save(player.registryAccess());
+            if (ItemUuidGuard.strip(saved) == 0) {
+                return stack;
+            }
+            return net.minecraft.world.item.ItemStack.parseOptional(player.registryAccess(), (CompoundTag) saved);
+        } catch (RuntimeException e) {
+            TryItOut.LOGGER.warn("TryItOut: could not check {} for storage links, giving a plain one", stack, e);
+            return new net.minecraft.world.item.ItemStack(stack.getItem());
+        }
+    }
+
     private static boolean isWeapon(net.minecraft.world.item.ItemStack target) {
         return target != null && !target.isEmpty()
                 && !(target.getItem() instanceof net.minecraft.world.item.BlockItem)
@@ -435,6 +636,7 @@ public final class TestSessions {
         flags |= room.getBoolean(TestAreaBuilder.BORDER_HIDDEN) ? com.ufuk.tryitout.testworld.net.TestSettingsPayload.BORDER_HIDDEN : 0;
         flags |= room.getBoolean(UNLIMITED) ? com.ufuk.tryitout.testworld.net.TestSettingsPayload.UNLIMITED : 0;
         flags |= TestServerConfig.get().allowUnlimited ? com.ufuk.tryitout.testworld.net.TestSettingsPayload.UNLIMITED_ALLOWED : 0;
+        flags |= TestServerConfig.get().restrictCommands ? 0 : com.ufuk.tryitout.testworld.net.TestSettingsPayload.COMMANDS_FREE;
         flags |= room.getBoolean(TestDummies.REMOVE) ? com.ufuk.tryitout.testworld.net.TestSettingsPayload.DUMMY_REMOVE : 0;
         return new com.ufuk.tryitout.testworld.net.TestSettingsPayload(room.getInt("Walls"), flags,
                 TestClock.timeSetting(), TestClock.weather(), player.gameMode.getGameModeForPlayer().getId(),
@@ -488,7 +690,6 @@ public final class TestSessions {
                 TestArea from = area(session);
                 TestArea to = TestArea.forSlot(session.slot(), size);
                 TestAreaBuilder.resize(testLevel, from, to, before, after);
-                resizeGuests(player.getUUID(), size);
                 TryItOut.LOGGER.info("TryItOut: test area of {} is now {}x{}",
                         player.getGameProfile().getName(), size, size);
             } else if (before.getInt("Walls") != next.walls() || before.getBoolean("Ceiling") != ceiling) {
@@ -497,7 +698,7 @@ public final class TestSessions {
             SessionStore.Session updated = new SessionStore.Session(session.state(), session.slot(), session.real(),
                     session.realDimension(), session.x(), session.y(), session.z(), session.yaw(), session.pitch(), after);
             store.save(player.getUUID(), updated);
-            active.put(player.getUUID(), updated);
+            putActive(player.getUUID(), updated);
             if (dummiesChanged) {
                 TestDummies.applySettings(testLevel, area(updated), after);
             }
@@ -519,6 +720,7 @@ public final class TestSessions {
                 player.setGameMode(mode);
             }
             TestNetwork.sendSettings(player, settingsOf(player, updated));
+            syncGuests(player.server, player.getUUID());
         } catch (IOException | RuntimeException e) {
             TryItOut.LOGGER.error("TryItOut: test world settings of {} failed",
                     player.getGameProfile().getName(), e);
@@ -527,6 +729,9 @@ public final class TestSessions {
 
     /** Why a command typed in the test world is refused (null: it may run). Commands are off unless the room allows them. */
     public static String commandRefusal(ServerPlayer player, String command) {
+        if (!TestServerConfig.get().restrictCommands) {
+            return null; // every command, with the server's normal permissions
+        }
         SessionStore.Session session = active.get(player.getUUID());
         if (session == null || !session.room().getBoolean("Commands")) {
             return "tryitout.test.command.off";
@@ -577,7 +782,7 @@ public final class TestSessions {
         profile.remove("active_effects");
         profile.putShort("Fire", (short) 0);
         profile.putShort("Air", (short) 300);
-        TestProfiles.apply(player, profile);
+        TestProfiles.apply(player, profile, true); // a new entity after respawning: Curios equips everything again
         TestArea area = area(session);
         double[] spawn = TestAreaBuilder.safeCentre(testLevel, area);
         teleport(player, testLevel, spawn[0], spawn[1], spawn[2], 0.0F, 0.0F);
@@ -618,7 +823,45 @@ public final class TestSessions {
                     player.getGameProfile().getName(), e);
         }
         TestDummies.applySettings(testLevel, area(session), session.room());
-        TestNetwork.sendSettings(player, settingsOf(player, session));
+        TestNetwork.sendSettings(player, settingsOf(player, session));        syncGuests(player.server, player.getUUID());
+    }
+
+    /**
+     * Back to a fresh room: everything built, placed or summoned in the area goes (dummies, items, ships too); floor,
+     * walls, ceiling and border come back as the current settings say. Everyone in the area is set on the platform.
+     */
+    public static void resetArea(ServerPlayer player) {
+        SessionStore.Session session = active.get(player.getUUID());
+        ServerLevel testLevel = player.server.getLevel(TestWorld.DIMENSION);
+        if (session == null || session.state() != SessionState.IN_TEST || testLevel == null
+                || !TestWorld.isTestWorld(player.level())) {
+            return;
+        }
+        if (isGuest(session)) {
+            TestNetwork.send(player, new TestStatusPayload(true, "tryitout.test.invite.guest_settings"));
+            return;
+        }
+        try {
+            TestArea area = area(session);
+            // Everything changed anywhere in the slot's region (outside the border too), then whatever was used.
+            TestDirtyChunks.clear(testLevel, session.slot(), session.room());
+            clearUsed(testLevel, session);
+            TestAreaBuilder.reset(testLevel, area, SceneSnapshot.fromTag(session.room(), null), session.room());
+            store.save(player.getUUID(), session);
+            double[] spawn = TestAreaBuilder.safeCentre(testLevel, area);
+            for (ServerPlayer other : testLevel.players()) {
+                SessionStore.Session theirs = active.get(other.getUUID());
+                if (theirs == session || (theirs != null && player.getUUID().toString().equals(theirs.room().getString("Host")))) {
+                    other.teleportTo(spawn[0], spawn[1], spawn[2]);
+                    other.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                    other.fallDistance = 0.0F;
+                    TestNetwork.send(other, new TestStatusPayload(true, "tryitout.test.reset.done"));
+                }
+            }
+            TryItOut.LOGGER.info("TryItOut: test area of {} reset", player.getGameProfile().getName());
+        } catch (IOException | RuntimeException e) {
+            TryItOut.LOGGER.error("TryItOut: resetting the test area of {} failed", player.getGameProfile().getName(), e);
+        }
     }
 
     /** Renames one dummy of the player's area ({@code arg} = "uuid|name"; an empty name gives back "Dummy N"). */
@@ -662,6 +905,9 @@ public final class TestSessions {
             return;
         }
         SessionStore.Session session = active.get(player.getUUID());
+        if (session != null) {
+            autoSave(player, session); // before the area is cleared
+        }
         recover(player, "tryitout.test.exited", session == null || !isGuest(session));
     }
 
@@ -686,16 +932,22 @@ public final class TestSessions {
     static void recover(ServerPlayer player, String messageKey, boolean sendRoom) {
         Optional<UUID> owner = store == null ? Optional.empty() : sessionOwner(player);
         if (owner.isEmpty()) {
-            active.remove(player.getUUID());
+            removeActive(player.getUUID());
             return;
         }
         UUID id = owner.get();
         Optional<SessionStore.Session> saved = store.load(id);
         if (saved.isEmpty() || !saved.get().state().needsRecovery()) {
-            active.remove(id);
+            removeActive(id);
             return;
         }
         SessionStore.Session session = saved.get();
+        if (!session.real().isEmpty() && !TestProfiles.belongsTo(session.real(), player)) {
+            TryItOut.LOGGER.error("TryItOut: the saved profile in session {} is not {}'s; it is NOT applied",
+                    id, player.getGameProfile().getName());
+            removeActive(player.getUUID());
+            return;
+        }
         boolean guest = isGuest(session);
         if (!guest) {
             evacuateGuests(id);
@@ -720,6 +972,7 @@ public final class TestSessions {
             broadcastGameMode(player);
             ServerLevel testLevel = player.server.getLevel(TestWorld.DIMENSION);
             if (testLevel != null && !guest) {
+                TestDirtyChunks.clear(testLevel, session.slot(), session.room());
                 TestAreaBuilder.clear(testLevel, area(session));
                 clearUsed(testLevel, session);
             }
@@ -727,7 +980,7 @@ public final class TestSessions {
             // The real profile is back on the player: from here on, never apply it a second time.
             SessionStore.Session done = new SessionStore.Session(SessionState.REAL, session.slot(), new CompoundTag(),
                     "", 0, 0, 0, 0, 0, new CompoundTag());
-            active.remove(id);
+            removeActive(id);
             try {
                 store.save(id, done);
             } catch (IOException e) {
@@ -783,16 +1036,14 @@ public final class TestSessions {
      * to unbreakable.
      */
     public static boolean unbreakable(net.minecraft.core.BlockPos pos) {
-        for (SessionStore.Session session : active.values()) {
-            if (session.state() != SessionState.IN_TEST || isGuest(session)) {
-                continue;
-            }
-            TestArea area = area(session);
+        for (AreaEntry entry : areas()) {
+            TestArea area = entry.area();
             if (area.isMarker(pos.getX(), pos.getY(), pos.getZ())) {
                 return true;
             }
-            if (RoomBlocks.locked(session.room()) && (TestAreaBuilder.isFloor(area, pos)
-                    || TestAreaBuilder.isStructure(session.room(), area, pos))) {
+            CompoundTag room = entry.session().room();
+            if (RoomBlocks.locked(room) && (TestAreaBuilder.isFloor(area, pos)
+                    || TestAreaBuilder.isStructure(room, area, pos))) {
                 return true;
             }
         }
@@ -801,11 +1052,8 @@ public final class TestSessions {
 
     /** True inside the build box of an active test area (fluids stop at its border). */
     public static boolean insideBuildBox(int x, int y, int z) {
-        for (SessionStore.Session session : active.values()) {
-            if (session.state() != SessionState.IN_TEST || isGuest(session)) {
-                continue;
-            }
-            if (inside(limits(session), x, y, z)) {
+        for (AreaEntry entry : areas()) {
+            if (inside(entry.limits(), x, y, z)) {
                 return true;
             }
         }
@@ -838,13 +1086,9 @@ public final class TestSessions {
      * or null (no area there).
      */
     static double[] borderBoxAt(double x, double z) {
-        for (SessionStore.Session session : active.values()) {
-            if (session.state() != SessionState.IN_TEST || isGuest(session)) {
-                continue;
-            }
-            int[] box = limits(session);
-            if (insideXZ(box, x, z)) {
-                return outer(box);
+        for (AreaEntry entry : areas()) {
+            if (insideXZ(entry.limits(), x, z)) {
+                return entry.outer();
             }
         }
         return null;
@@ -929,9 +1173,8 @@ public final class TestSessions {
 
     /** True for a floor cell of an active test area (falling floor blocks are held there). */
     public static boolean isFloorCell(net.minecraft.core.BlockPos pos) {
-        for (SessionStore.Session session : active.values()) {
-            if (session.state() == SessionState.IN_TEST && !isGuest(session)
-                    && TestAreaBuilder.isFloor(area(session), pos)) {
+        for (AreaEntry entry : areas()) {
+            if (TestAreaBuilder.isFloor(entry.area(), pos)) {
                 return true;
             }
         }
@@ -940,12 +1183,9 @@ public final class TestSessions {
 
     /** The active area whose border box holds (x, z), or null. */
     static TestArea areaAt(double x, double z) {
-        for (SessionStore.Session session : active.values()) {
-            if (session.state() != SessionState.IN_TEST || isGuest(session)) {
-                continue;
-            }
-            if (insideXZ(limits(session), x, z)) {
-                return area(session);
+        for (AreaEntry entry : areas()) {
+            if (insideXZ(entry.limits(), x, z)) {
+                return entry.area();
             }
         }
         return null;
@@ -959,12 +1199,9 @@ public final class TestSessions {
 
     /** Room settings of the active area at (x, z), or null (no area there). */
     static CompoundTag roomAt(double x, double z) {
-        for (SessionStore.Session session : active.values()) {
-            if (session.state() != SessionState.IN_TEST || isGuest(session)) {
-                continue;
-            }
-            if (insideXZ(limits(session), x, z)) {
-                return session.room();
+        for (AreaEntry entry : areas()) {
+            if (insideXZ(entry.limits(), x, z)) {
+                return entry.session().room();
             }
         }
         return null;
@@ -972,10 +1209,8 @@ public final class TestSessions {
 
     static java.util.List<TestArea> activeAreas() {
         java.util.List<TestArea> areas = new java.util.ArrayList<>();
-        for (SessionStore.Session session : active.values()) {
-            if (session.state() == SessionState.IN_TEST && !isGuest(session)) {
-                areas.add(area(session));
-            }
+        for (AreaEntry entry : areas()) {
+            areas.add(entry.area());
         }
         return areas;
     }
@@ -983,11 +1218,7 @@ public final class TestSessions {
     /** Marks a player carrying a test profile with the owner of the session (survives in the player's NBT). */
     private static final String OWNER_TAG = "tryitout_test_owner_";
 
-    /**
-     * Whose saved real profile belongs on this player: their own session; else the owner named by the marker
-     * tag the test profile carries; else, for the single player host (whose player data is one slot in
-     * level.dat, whatever the name), the newest unfinished session of the world.
-     */
+    /** Whose saved real profile belongs on this player: only their own session file, never another player's. */
     private static Optional<UUID> sessionOwner(ServerPlayer player) {
         flushPending();
         UUID own = player.getUUID();
@@ -997,21 +1228,8 @@ public final class TestSessions {
         if (store.load(own).map(session -> session.state().needsRecovery()).orElse(false)) {
             return Optional.of(own);
         }
-        for (String tag : player.getTags()) {
-            if (tag.startsWith(OWNER_TAG)) {
-                try {
-                    UUID owner = UUID.fromString(tag.substring(OWNER_TAG.length()));
-                    if (store.load(owner).map(session -> session.state().needsRecovery()).orElse(false)) {
-                        return Optional.of(owner);
-                    }
-                } catch (IllegalArgumentException ignored) {
-                    // not one of ours
-                }
-            }
-        }
-        if (player.server.isSingleplayerOwner(player.getGameProfile())) {
-            return store.newestNeedingRecovery();
-        }
+        // Never someone else's session: an older "owner tag" / "newest session" fallback could hand a LAN host the
+        // guest's real profile (inventory, race, skills) and the other way round. Only the player's own file counts.
         return Optional.empty();
     }
 
@@ -1097,6 +1315,10 @@ public final class TestSessions {
         if (player.tickCount % 10 == 0) {
             trackUsed(player, session);
         }
+        if (player.tickCount % 100 == 0 && !isGuest(session)) {
+            // A crash must not forget where things were built: a small file, written off the server thread.
+            TestDirtyChunks.persist(player.server, session.slot());
+        }
     }
 
     static final String QUICK_SAVE = "Quick save";
@@ -1112,17 +1334,40 @@ public final class TestSessions {
         return best;
     }
 
-    /** Guests in an owner's area follow its new size (their area is computed from their own room copy). */
-    private static void resizeGuests(UUID owner, int size) {
+    /**
+     * Guests in an owner's area follow every change of it (size, unlimited, walls, rules...): their area is computed
+     * from their own room copy, so the owner's room is copied over (keeping what belongs to the guest) and online
+     * guests get the new settings and border right away, without leaving and coming back.
+     */
+    private static void syncGuests(MinecraftServer server, UUID owner) {
+        SessionStore.Session host = active.get(owner);
+        if (host == null) {
+            return;
+        }
         for (Map.Entry<UUID, SessionStore.Session> entry : new java.util.ArrayList<>(active.entrySet())) {
             SessionStore.Session guest = entry.getValue();
-            if (owner.toString().equals(guest.room().getString("Host"))) {
-                guest.room().putInt("Size", size);
-                try {
-                    store.save(entry.getKey(), guest);
-                } catch (IOException e) {
-                    TryItOut.LOGGER.warn("TryItOut: could not save the guest session {}", entry.getKey(), e);
+            if (!owner.toString().equals(guest.room().getString("Host"))) {
+                continue;
+            }
+            CompoundTag room = host.room().copy();
+            for (String own : new String[] {"Host", "Body", USED}) {
+                room.remove(own);
+                if (guest.room().contains(own)) {
+                    room.put(own, guest.room().get(own).copy());
                 }
+            }
+            room.remove("SavedAs");
+            SessionStore.Session updated = new SessionStore.Session(guest.state(), guest.slot(), guest.real(),
+                    guest.realDimension(), guest.x(), guest.y(), guest.z(), guest.yaw(), guest.pitch(), room);
+            putActive(entry.getKey(), updated);
+            try {
+                store.save(entry.getKey(), updated);
+            } catch (IOException e) {
+                TryItOut.LOGGER.warn("TryItOut: could not save the guest session {}", entry.getKey(), e);
+            }
+            ServerPlayer online = server.getPlayerList().getPlayer(entry.getKey());
+            if (online != null && TestWorld.isTestWorld(online.level())) {
+                TestNetwork.sendSettings(online, settingsOf(online, updated));
             }
         }
     }
@@ -1168,8 +1413,9 @@ public final class TestSessions {
             SessionStore.Session updated = new SessionStore.Session(session.state(), session.slot(), session.real(),
                     session.realDimension(), session.x(), session.y(), session.z(), session.yaw(), session.pitch(), after);
             store.save(player.getUUID(), updated);
-            active.put(player.getUUID(), updated);
+            putActive(player.getUUID(), updated);
             TestNetwork.sendSettings(player, settingsOf(player, updated));
+            syncGuests(player.server, player.getUUID());
         } catch (IOException | RuntimeException e) {
             TryItOut.LOGGER.error("TryItOut: changing the room block of {} failed",
                     player.getGameProfile().getName(), e);

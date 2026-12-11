@@ -91,19 +91,18 @@ public final class ChoiceListScreen extends Screen {
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 500);
         int h = options.size() * ROW + 4;
-        UiTheme.box(graphics, x, y, listW, h, 0xF8141820);
-        UiTheme.outline(graphics, x, y, listW, h, UiTheme.ACCENT);
+        UiTheme.panel(graphics, x, y, listW, h);
         int hovered = indexAt(mouseX, mouseY);
         for (int i = 0; i < options.size(); i++) {
             int rowY = y + 2 + i * ROW;
             if (i == hovered) {
-                graphics.fill(x + 1, rowY, x + listW - 1, rowY + ROW, 0x40FFFFFF);
+                graphics.fill(x + 2, rowY, x + listW - 2, rowY + ROW, UiTheme.ROW_HOVER);
             }
             if (i == selected) {
-                graphics.drawString(font, "✔", x + 5, rowY + 3, UiTheme.ON, false);
+                UiTheme.icon(graphics, "check", x + 4, rowY + 3, 8);
             }
             graphics.drawString(font, options.get(i), x + 16, rowY + 3, i == selected ? UiTheme.ACCENT : UiTheme.TEXT,
-                    false);
+                    true);
         }
         graphics.pose().popPose();
     }

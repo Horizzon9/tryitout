@@ -15,9 +15,9 @@ import org.jetbrains.annotations.Nullable;
 /**
  * One settings line: the name on the left and the value on the right, the whole line clickable.
  * <ul>
- *   <li>{@link #toggle}: an on/off switch (green pill with the knob on the right when on);</li>
- *   <li>{@link #choice}: "‹ value ›"; a click on the left half goes back, anywhere else forward (right click
- *       also goes back).</li>
+ *   <li>{@link #toggle}: an on/off switch (amber with the knob on the right when on);</li>
+ *   <li>{@link #choice}: the value between pixel arrows; a click on the left half goes back, anywhere else
+ *       forward (right click also goes back).</li>
  * </ul>
  * The value is read from a supplier every frame, so the line always shows what is true now (for the test world:
  * the server's answer).
@@ -32,7 +32,7 @@ public final class SettingRow extends AbstractButton {
     @Nullable
     private final Runnable back;
     private boolean backClick;
-    /** Shows "value ▾" (the click opens a list) instead of "‹ value ›". */
+    /** Shows the value with a down arrow (the click opens a list) instead of left / right arrows. */
     private boolean dropdown;
 
     private SettingRow(int x, int y, int w, int h, Supplier<Component> name, @Nullable BooleanSupplier state,
@@ -125,34 +125,27 @@ public final class SettingRow extends AbstractButton {
         int h = getHeight();
         boolean hot = active && isHoveredOrFocused();
         if (hot) {
-            UiTheme.box(graphics, x, y, w, h, 0x30FFFFFF);
+            UiTheme.box(graphics, x, y, w, h, UiTheme.ROW_HOVER);
         }
         int textY = y + (h - 8) / 2;
-        graphics.drawString(font, name.get(), x + 6, textY, active ? UiTheme.TEXT : UiTheme.DISABLED, false);
+        graphics.drawString(font, name.get(), x + 6, textY, active ? UiTheme.TEXT : UiTheme.DISABLED, active);
         if (state != null) {
-            boolean on = state.getAsBoolean();
-            int sw = 20;
-            int sh = 10;
-            int sx = x + w - sw - 6;
-            int sy = y + (h - sh) / 2;
-            UiTheme.box(graphics, sx, sy, sw, sh, on ? UiTheme.ON : UiTheme.OFF);
-            int knob = on ? sx + sw - sh + 1 : sx + 1;
-            UiTheme.box(graphics, knob, sy + 1, sh - 2, sh - 2, 0xFFF4F6F8);
+            UiTheme.toggle(graphics, state.getAsBoolean(), x + w - 18 - 6, y + (h - 10) / 2);
         } else if (value != null) {
             Component shown = value.get();
             int vw = font.width(shown);
-            int right = x + w - 6;
-            int arrow = hot ? UiTheme.ACCENT : UiTheme.MUTED;
+            int right = x + w - 4;
+            int arrowY = y + (h - 8) / 2;
+            int valueColor = active ? UiTheme.ACCENT : UiTheme.DISABLED;
             if (dropdown) {
-                graphics.drawString(font, "▾", right - font.width("▾"), textY, arrow, false);
-                graphics.drawString(font, shown, right - font.width("▾") - 4 - vw, textY, UiTheme.ACCENT, false);
+                UiTheme.icon(graphics, "arrow_down", right - 8, arrowY, 8);
+                graphics.drawString(font, shown, right - 10 - vw, textY, valueColor, active);
                 return;
             }
-            graphics.drawString(font, "›", right - font.width("›"), textY, arrow, false);
-            graphics.drawString(font, shown, right - font.width("›") - 4 - vw, textY, UiTheme.ACCENT, false);
+            UiTheme.icon(graphics, "arrow_right", right - 8, arrowY, 8);
+            graphics.drawString(font, shown, right - 10 - vw, textY, valueColor, active);
             if (back != null) {
-                graphics.drawString(font, "‹", right - font.width("›") - 8 - vw - font.width("‹"), textY, arrow,
-                        false);
+                UiTheme.icon(graphics, "arrow_left", right - 20 - vw, arrowY, 8);
             }
         }
     }

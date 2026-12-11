@@ -224,6 +224,40 @@ public abstract class AbstractSandboxLevel extends Level {
         return true;
     }
 
+    // ---- neighbour updates ----
+    // In vanilla only ServerLevel delivers them; the base Level methods are empty. Without these overrides a
+    // change (virtual power, wire, lever) never reached the neighbours: only freshly placed blocks were right.
+
+    @Override
+    public void updateNeighborsAt(BlockPos pos, Block block) {
+        super.updateNeighborsAt(pos, block);
+        if (!isClientSide) {
+            neighborUpdater.updateNeighborsAtExceptFromFacing(pos, block, null);
+        }
+    }
+
+    @Override
+    public void updateNeighborsAtExceptFromFacing(BlockPos pos, Block block, net.minecraft.core.Direction skip) {
+        super.updateNeighborsAtExceptFromFacing(pos, block, skip);
+        if (!isClientSide) {
+            neighborUpdater.updateNeighborsAtExceptFromFacing(pos, block, skip);
+        }
+    }
+
+    @Override
+    public void neighborChanged(BlockPos pos, Block block, BlockPos fromPos) {
+        if (!isClientSide) {
+            neighborUpdater.neighborChanged(pos, block, fromPos);
+        }
+    }
+
+    @Override
+    public void neighborChanged(BlockState state, BlockPos pos, Block block, BlockPos fromPos, boolean movedByPiston) {
+        if (!isClientSide) {
+            neighborUpdater.neighborChanged(state, pos, block, fromPos, movedByPiston);
+        }
+    }
+
     /** Keeps the block entity in line with the new state: drop, update or create it (guarded, rule 1). */
     private void syncBlockEntity(BlockPos pos, BlockState old, BlockState state) {
         BlockEntity existing = world.getBlockEntity(pos);
@@ -292,7 +326,7 @@ public abstract class AbstractSandboxLevel extends Level {
 
     @Override
     public void sendBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags) {
-        world.markChanged();
+        world.markChanged(pos);
     }
 
     // ---- virtual redstone ----

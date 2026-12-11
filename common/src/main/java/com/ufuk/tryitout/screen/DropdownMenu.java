@@ -14,9 +14,9 @@ import org.jetbrains.annotations.Nullable;
  * their action). Drawn on top of everything; a click outside closes it.
  */
 final class DropdownMenu {
-    private static final int ROW_H = 12;
-    private static final int PAD = 4;
-    private static final int BOX = 8;
+    private static final int ROW_H = 13;
+    private static final int PAD = 5;
+    private static final int BOX = 18;
 
     private record Row(Component label, @Nullable BooleanSupplier checked, @Nullable Runnable action) {
     }
@@ -57,7 +57,7 @@ final class DropdownMenu {
     void layout(Font font, int anchorRight, int anchorBottom, int screenWidth) {
         int widest = 0;
         for (Row row : rows) {
-            widest = Math.max(widest, font.width(row.label()) + (row.checked() == null ? 0 : BOX + 4));
+            widest = Math.max(widest, font.width(row.label()) + (row.checked() == null ? 0 : BOX + 5));
         }
         width = widest + PAD * 2;
         left = Math.max(2, Math.min(anchorRight - width, screenWidth - width - 2));
@@ -74,23 +74,19 @@ final class DropdownMenu {
         }
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 400);
-        com.ufuk.tryitout.screen.ui.UiTheme.box(graphics, left, top, width, height(), 0xF4141820);
-        com.ufuk.tryitout.screen.ui.UiTheme.outline(graphics, left, top, width, height(), com.ufuk.tryitout.screen.ui.UiTheme.PANEL_BORDER);
+        com.ufuk.tryitout.screen.ui.UiTheme.panel(graphics, left, top, width, height());
         int y = top + PAD;
         for (Row row : rows) {
             if (row.checked() == null) {
-                graphics.drawString(font, row.label(), left + PAD, y + 1, com.ufuk.tryitout.screen.ui.UiTheme.ACCENT);
+                graphics.drawString(font, row.label(), left + PAD, y + 2, com.ufuk.tryitout.screen.ui.UiTheme.ACCENT, true);
             } else {
                 boolean over = mouseX >= left && mouseX < left + width && mouseY >= y - 1 && mouseY < y + ROW_H - 1;
                 if (over) {
-                    graphics.fill(left + 1, y - 1, left + width - 1, y + ROW_H - 1, 0x40FFFFFF);
+                    graphics.fill(left + 2, y - 1, left + width - 2, y + ROW_H - 1, com.ufuk.tryitout.screen.ui.UiTheme.ROW_HOVER);
                 }
                 int bx = left + PAD;
-                graphics.renderOutline(bx, y, BOX, BOX, 0xFFCCCCCC);
-                if (row.checked().getAsBoolean()) {
-                    graphics.fill(bx + 2, y + 2, bx + BOX - 2, y + BOX - 2, com.ufuk.tryitout.screen.ui.UiTheme.ON);
-                }
-                graphics.drawString(font, row.label(), bx + BOX + 4, y, 0xFFFFFFFF);
+                com.ufuk.tryitout.screen.ui.UiTheme.toggle(graphics, row.checked().getAsBoolean(), bx, y + 1);
+                graphics.drawString(font, row.label(), bx + BOX + 5, y + 2, com.ufuk.tryitout.screen.ui.UiTheme.TEXT, true);
             }
             y += ROW_H;
         }

@@ -74,6 +74,25 @@ public final class SceneEditor {
         scene.world().markChanged();
     }
 
+    /**
+     * Puts the scene player in front of the clicked face, looking straight into it, so placement follows the
+     * clicked surface and not the camera: a block put on the floor stands up, one put on a side faces out of it,
+     * logs lie along the face's axis. On top / bottom faces the horizontal facing is fixed (south).
+     */
+    public void aimAtFace(BlockHitResult hit) {
+        net.minecraft.core.Direction face = hit.getDirection();
+        Vec3 at = hit.getLocation();
+        double nx = face.getStepX();
+        double ny = face.getStepY();
+        double nz = face.getStepZ();
+        double dx = -nx;
+        double dz = -nz;
+        if (ny != 0) {
+            dz = 0.001;
+        }
+        scene.player().aim(at.x + nx * 1.5, at.y + ny * 1.5, at.z + nz * 1.5, dx, -ny, dz);
+    }
+
     /** Points the scene player from {@code eye} towards {@code target} before an action. */
     public void aim(Vector3f eye, Vec3 target) {
         scene.player().aim(eye.x, eye.y, eye.z, target.x - eye.x, target.y - eye.y, target.z - eye.z);

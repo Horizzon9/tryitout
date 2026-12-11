@@ -96,27 +96,24 @@ public final class DummyReachRing {
         int color;
         if (margin <= 0.0) {
             text = Component.translatable(rangedHeld ? "tryitout.dummy.reach.ranged_in" : "tryitout.dummy.reach.in");
-            color = 0xFF55FF77;
+            color = 0xFF8EE06A;
         } else {
             text = Component.translatable("tryitout.dummy.reach.out",
                     String.format(java.util.Locale.ROOT, "%.1f", margin));
-            color = 0xFFFF7766;
+            color = 0xFFFF8A78;
         }
-        int x = graphics.guiWidth() / 2 - mc.font.width(text) / 2;
+        int w = mc.font.width(text) + 22;
+        int x = graphics.guiWidth() / 2 - w / 2;
         // Above the hotbar, the health / armour rows, the held item name and the action bar (hit damage shows there).
-        int y = graphics.guiHeight() - 84;
-        graphics.fill(x - 3, y - 2, x + mc.font.width(text) + 3, y + 9, 0x90000000);
-        graphics.drawString(mc.font, text, x, y, color, false);
+        int y = graphics.guiHeight() - 86;
+        com.ufuk.tryitout.screen.ui.UiTheme.frame(graphics, "card", x, y, w, 14);
+        com.ufuk.tryitout.screen.ui.UiTheme.icon(graphics, rangedHeld ? "bow" : "reach", x + 4, y + 3, 8);
+        graphics.drawString(mc.font, text, x + 15, y + 3, color, true);
     }
 
     /** Dummies are husks named with our translation keys (entity tags are not sent to clients). */
     public static boolean isDummy(Entity entity) {
-        if (!(entity instanceof Husk) || !entity.hasCustomName()) {
-            return false;
-        }
-        Component name = entity.getCustomName();
-        return name != null && name.getContents() instanceof TranslatableContents contents
-                && contents.getKey().startsWith("tryitout.test.dummy.name");
+        return com.ufuk.tryitout.testworld.TestWorld.looksLikeDummy(entity);
     }
 
     private static void ring(Minecraft mc, Entity dummy, double radius, DustParticleOptions dust) {

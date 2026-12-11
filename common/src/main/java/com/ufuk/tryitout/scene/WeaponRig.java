@@ -99,6 +99,9 @@ public final class WeaponRig {
     private final List<Shot> shots = new ArrayList<>();
     private double distance;
     private long lastSwing = Long.MIN_VALUE / 2;
+    /** Attack of the weapon framework's combo the next swing uses (Better Combat), and the one the last swing used. */
+    private int comboIndex;
+    private int lastComboIndex;
     private long drawStart = -1;
     private int hop;
     private Swing last;
@@ -248,6 +251,12 @@ public final class WeaponRig {
     /** Left click: swing. {@code jump}: jump attack, critical at nearly full charge. */
     public Swing swing(long gameTime, boolean jump) {
         double charge = CombatMath.charge(gameTime - lastSwing, stats.attackSpeed());
+        // A combo starts over after a pause (about two cooldowns), like Better Combat.
+        if (gameTime - lastSwing > CombatMath.cooldownTicks(stats.attackSpeed()) * 2L + 10L) {
+            comboIndex = 0;
+        }
+        lastComboIndex = comboIndex;
+        double combo = stats.comboMultiplier(comboIndex++);
         lastSwing = gameTime;
         player.attack();
         if (jump) {
@@ -255,22 +264,41 @@ public final class WeaponRig {
         }
         boolean hit = inReach();
         boolean critical = jump && charge > CombatMath.CRIT_MIN_CHARGE;
-        double normal = CombatMath.damage(stats.damage(), stats.enchantBonus(), charge, false);
-        double damage = hit ? CombatMath.damage(stats.damage(), stats.enchantBonus(), charge, critical) : 0.0;
+        double base = stats.damage() * combo + itemBonus(stats.damage() * combo);
+        double normal = CombatMath.damage(base, stats.enchantBonus(), charge, false);
+        double damage = hit ? CombatMath.damage(base, stats.enchantBonus(), charge, critical) : 0.0;
         Vec3 above = dummyCentre().add(0, 1.2, 0);
         if (hit) {
             dummy.handleEntityEvent(ARMOR_STAND_HIT_EVENT);
             if (critical) {
-                popups.add(new Popup(above, "✦ " + num(damage), 0xFFAA00, gameTime, true));
+                popups.add(new Popup(above, num(damage) + "!", 0xFFAA00, gameTime, true));
                 critBurst(dummyCentre());
             } else {
                 popups.add(new Popup(above, num(damage), charge >= 1.0 ? 0xFFFF55 : 0xFFFFFF, gameTime, false));
             }
         } else {
-            popups.add(new Popup(above, "✖", 0xFF5555, gameTime, false));
+            popups.add(new Popup(above, net.minecraft.network.chat.Component.translatable("tryitout.weapon.miss").getString(), 0xFF5555, gameTime, false));
         }
         last = new Swing(hit, charge, damage, hit ? normal : 0.0, hit && critical, reachDistance(), false);
         return last;
+    }
+
+    /**
+     * Extra damage the weapon's own code adds against this target ({@code Item#getAttackDamageBonus}: the mace,
+     * and many modded weapons with conditional damage). Errors count as no bonus.
+     */
+    private double itemBonus(double baseDamage) {
+        try {
+            return item.getItem().getAttackDamageBonus(dummy, (float) baseDamage,
+                    player.damageSources().playerAttack(player));
+        } catch (RuntimeException | LinkageError e) {
+            return 0.0;
+        }
+    }
+
+    /** Index of the combo attack the last swing used (0 without a weapon framework). */
+    public int lastComboIndex() {
+        return lastComboIndex;
     }
 
     private void critBurst(Vec3 centre) {
@@ -305,7 +333,7 @@ public final class WeaponRig {
         drawStart = -1;
         player.stopUse();
         if (power <= 0.0) {
-            popups.add(new Popup(eye().add(0, 0.6, 1), "…", 0xAAAAAA, gameTime, false));
+            popups.add(new Popup(eye().add(0, 0.6, 1), "...", 0xAAAAAA, gameTime, false));
             return;
         }
         fire(gameTime, power);
@@ -457,7 +485,7 @@ public final class WeaponRig {
                 entity.setPos(land.x, land.y, land.z);
                 shot.stuck = 0;
                 double flown = Math.sqrt(Math.pow(land.x - shot.origin.x, 2) + Math.pow(land.z - shot.origin.z, 2));
-                popups.add(new Popup(land.add(0, 0.6, 0), "↓ " + num(flown), 0x55FFFF, gameTime, false));
+                popups.add(new Popup(land.add(0, 0.6, 0), num(flown) + " m", 0x55FFFF, gameTime, false));
                 continue;
             }
             entity.setPos(to.x, to.y, to.z);
@@ -480,7 +508,7 @@ public final class WeaponRig {
         double flown = Math.sqrt(Math.pow(at.x - shot.origin.x, 2) + Math.pow(at.z - shot.origin.z, 2));
         Vec3 above = dummyCentre().add(0, 1.2, 0);
         if (shot.critical) {
-            popups.add(new Popup(above, "✦ " + damage, 0xFFAA00, gameTime, true));
+            popups.add(new Popup(above, damage + "!", 0xFFAA00, gameTime, true));
             critBurst(at);
         } else {
             popups.add(new Popup(above, String.valueOf(damage), 0xFFFF55, gameTime, false));

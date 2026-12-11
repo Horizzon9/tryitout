@@ -50,13 +50,29 @@ public final class TestClient {
     private static byte[] pendingRoom;
     /** Saved test worlds as the server last reported them. */
     private static com.ufuk.tryitout.testworld.net.TestSavesPayload saves =
-            new com.ufuk.tryitout.testworld.net.TestSavesPayload(java.util.List.of(), 0, "", false);
+            new com.ufuk.tryitout.testworld.net.TestSavesPayload(java.util.List.of(), 0, "", false, java.util.List.of());
     /** Shows the light level of the looked-at spot on the action bar (test world only, client side). */
     private static boolean showLight;
     /** Last settings the server reported for the room we are in. */
     private static TestSettingsPayload settings = new TestSettingsPayload(0, 0, 0, 0, 1);
 
+    /** Ticks after joining before checking that the server has TryItOut (channel lists can come a bit late). */
+    private static final int SERVER_CHECK_DELAY = 40;
+    private static int serverCheckTicks;
+
     private TestClient() {
+    }
+
+    /** TryItOut is required on both sides: a server without it is left right after joining. */
+    private static void checkServerHasMod(Minecraft mc) {
+        if (serverCheckTicks <= 0 || --serverCheckTicks > 0) {
+            return;
+        }
+        if (mc.getConnection() == null || mc.hasSingleplayerServer() || available()) {
+            return;
+        }
+        TryItOut.LOGGER.info("TryItOut: leaving the server, it does not have TryItOut");
+        mc.getConnection().getConnection().disconnect(Component.translatable("tryitout.require.server"));
     }
 
     public static void init() {
@@ -74,7 +90,9 @@ public final class TestClient {
                 (payload, context) -> context.queue(() -> com.ufuk.tryitout.testworld.TestBorderShapes.setClientBox(
                         new double[] {payload.minX(), payload.minY(), payload.minZ(), payload.maxX(), payload.maxY(),
                                 payload.maxZ()})));
+        ClientPlayerEvent.CLIENT_PLAYER_JOIN.register(player -> serverCheckTicks = SERVER_CHECK_DELAY);
         ClientPlayerEvent.CLIENT_PLAYER_QUIT.register(player -> {
+            serverCheckTicks = 0;
             com.ufuk.tryitout.testworld.TestBorderShapes.setClientBox(null);
             inTest = false;
             pendingRoom = null;
@@ -220,9 +238,9 @@ public final class TestClient {
     }
 
     private static void tick(Minecraft mc) {
+        checkServerHasMod(mc);
         if (inTest && mc.level != null && TestWorld.isTestWorld(mc.level)) {
             DummyReachRing.tick(mc);
-            TestCenterMarker.tick(mc);
         }
         while (EXIT_KEY.consumeClick()) {
             if (inTest && mc.screen == null) {

@@ -45,6 +45,18 @@ final class TestInvites {
                         .then(Commands.argument("host", StringArgumentType.word())
                                 .executes(context -> accept(context.getSource().getPlayerOrException(),
                                         StringArgumentType.getString(context, "host")))))
+                .then(Commands.literal("join")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((context, builder) -> {
+                                    ServerPlayer self = context.getSource().getPlayer();
+                                    if (self != null) {
+                                        return net.minecraft.commands.SharedSuggestionProvider.suggest(
+                                                TestSessions.joinableHosts(self), builder);
+                                    }
+                                    return builder.buildFuture();
+                                })
+                                .executes(context -> TestSessions.joinDirect(context.getSource().getPlayerOrException(),
+                                        StringArgumentType.getString(context, "player")))))
                 .then(Commands.literal("decline")
                         .executes(context -> {
                             pending.remove(context.getSource().getPlayerOrException().getUUID());

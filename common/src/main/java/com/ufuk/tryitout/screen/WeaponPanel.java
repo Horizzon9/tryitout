@@ -62,6 +62,20 @@ final class WeaponPanel {
         lines.add(stat("cooldown", num(stats.cooldownSeconds())));
         lines.add(stat("dps", num(stats.dps())));
         lines.add(stat("reach", num(stats.reach())));
+        if (stats.modded() != null) {
+            var modded = stats.modded();
+            StringBuilder combo = new StringBuilder();
+            for (int i = 0; i < modded.combo().length; i++) {
+                combo.append(i == 0 ? "" : " / ").append(i == rig.lastComboIndex() && rig.lastSwing() != null ? "[" : "")
+                        .append("x").append(num(modded.combo()[i]))
+                        .append(i == rig.lastComboIndex() && rig.lastSwing() != null ? "]" : "");
+            }
+            lines.add(Component.translatable("tryitout.weapon.framework", modded.source(), combo.toString())
+                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+            if (modded.twoHanded()) {
+                lines.add(Component.translatable("tryitout.weapon.two_handed").withStyle(ChatFormatting.GRAY));
+            }
+        }
         boolean inReach = rig.inReach();
         lines.add(Component.translatable("tryitout.weapon.distance", num(rig.reachDistance()), "")
                 .append(" ").append(Component.translatable(inReach ? "tryitout.weapon.in_reach"

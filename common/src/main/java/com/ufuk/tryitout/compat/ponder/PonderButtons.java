@@ -37,11 +37,11 @@ public final class PonderButtons {
             int y = screen.height - 20 - 31;
             int x = 31;
             if (testWorldAllowed()) {
-                access.addRenderableWidget(new IconButton(x, y, new ItemStack(Items.GRASS_BLOCK), SandboxKeys.PONDER_TEST,
+                access.addRenderableWidget(new IconButton(x, y, "test_world", SandboxKeys.PONDER_TEST,
                         Component.translatable("tryitout.ponder.test"), () -> openTestWorld(screen)));
                 x += SIZE + 8;
             }
-            access.addRenderableWidget(new IconButton(x, y, new ItemStack(Items.SPYGLASS), SandboxKeys.PONDER_SCENE,
+            access.addRenderableWidget(new IconButton(x, y, "block", SandboxKeys.PONDER_SCENE,
                     Component.translatable("tryitout.ponder.scene"), () -> openScene(screen)));
         });
         ClientScreenInputEvent.KEY_PRESSED_PRE.register((mc, screen, keyCode, scanCode, modifiers) -> {
@@ -90,18 +90,19 @@ public final class PonderButtons {
         }
     }
 
-    /** Ponder-style square button: dark box, item icon, the key's name underneath. */
+    /** Square TryItOut button (frame sprite + pixel icon); the key's name underneath when one is bound. */
     private static final class IconButton extends AbstractButton {
-        private final ItemStack icon;
+        private final String icon;
         private final net.minecraft.client.KeyMapping key;
         private final Runnable action;
 
-        IconButton(int x, int y, ItemStack icon, net.minecraft.client.KeyMapping key, Component label, Runnable action) {
+        IconButton(int x, int y, String icon, net.minecraft.client.KeyMapping key, Component label, Runnable action) {
             super(x, y, SIZE, SIZE, label);
             this.icon = icon;
             this.key = key;
             this.action = action;
-            setTooltip(Tooltip.create(label.copy().append(" [").append(key.getTranslatedKeyMessage()).append("]")));
+            setTooltip(Tooltip.create(key.isUnbound() ? label
+                    : label.copy().append(" (").append(key.getTranslatedKeyMessage()).append(")")));
         }
 
         @Override
@@ -115,13 +116,14 @@ public final class PonderButtons {
             int y = getY();
             graphics.pose().pushPose();
             graphics.pose().translate(0, 0, 400);
-            int border = isHoveredOrFocused() ? 0xFFFFE08A : 0xFF8A7A5A;
-            graphics.fill(x, y, x + SIZE, y + SIZE, 0xDD101018);
-            graphics.renderOutline(x, y, SIZE, SIZE, border);
-            graphics.renderItem(icon, x + 2, y + 2);
-            Component name = key.getTranslatedKeyMessage();
-            var font = Minecraft.getInstance().font;
-            graphics.drawString(font, name, x + SIZE / 2 - font.width(name) / 2, y + SIZE + 4, 0xFFDDDDDD, true);
+            com.ufuk.tryitout.screen.ui.UiTheme.frame(graphics, isHoveredOrFocused() ? "button_hover" : "button", x, y,
+                    SIZE, SIZE);
+            com.ufuk.tryitout.screen.ui.UiTheme.icon(graphics, icon, x + (SIZE - 16) / 2, y + (SIZE - 16) / 2);
+            if (!key.isUnbound()) {
+                Component name = key.getTranslatedKeyMessage();
+                var font = Minecraft.getInstance().font;
+                graphics.drawString(font, name, x + SIZE / 2 - font.width(name) / 2, y + SIZE + 4, 0xFFF4F4F4, true);
+            }
             graphics.pose().popPose();
         }
 

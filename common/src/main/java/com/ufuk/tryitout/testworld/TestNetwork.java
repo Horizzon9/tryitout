@@ -37,12 +37,14 @@ public final class TestNetwork {
                     if (context.getPlayer() instanceof ServerPlayer player) {
                         try {
                             TestSessions.applySettings(player, payload);
+                            TestSessions.invalidateAreas();
                         } catch (RuntimeException e) {
                             TryItOut.LOGGER.error("TryItOut: test world settings failed", e);
                         }
                     }
                 }));
         TestEvents.init();
+        ModPresence.init();
         if (Platform.getEnvironment() == Env.SERVER) {
             // On a client the S2C receivers are registered by the client side (TestClient).
             NetworkManager.registerS2CPayloadType(TestStatusPayload.TYPE, TestStatusPayload.CODEC);
@@ -75,7 +77,10 @@ public final class TestNetwork {
                 case SET_CEILING -> TestSessions.setRoomBlock(player, "ceiling", payload.arg());
                 case DUMMY_HEALTH -> TestSessions.setDummyHealth(player, payload.arg());
                 case DUMMY_RENAME -> TestSessions.renameDummy(player, payload.arg());
+                case RESET -> TestSessions.resetArea(player);
+                case JOIN -> TestSessions.joinDirect(player, payload.arg());
             }
+            TestSessions.invalidateAreas();
         } catch (RuntimeException e) {
             TryItOut.LOGGER.error("TryItOut: test world request {} from {} failed", payload.action(),
                     player.getGameProfile().getName(), e);
@@ -114,6 +119,9 @@ public final class TestNetwork {
     static void sendSettings(ServerPlayer player, TestSettingsPayload settings) {
         if (NetworkManager.canPlayerReceive(player, com.ufuk.tryitout.testworld.net.TestSettingsSyncPayload.TYPE)) {
             NetworkManager.sendToPlayer(player, new com.ufuk.tryitout.testworld.net.TestSettingsSyncPayload(settings));
+        }
+        if (TestWorld.isTestWorld(player.level())) {
+            TestClock.sendWeather(player);
         }
         // The border box goes with every settings update (entering, resizing): the client collides with it too.
         double[] box = TestSessions.borderBoxOf(player);

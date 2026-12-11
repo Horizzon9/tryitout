@@ -58,7 +58,7 @@ public final class TestCrashGuard {
     public static void entityFailed(Entity entity, Throwable error) {
         TryItOut.LOGGER.error("TryItOut: entity {} in the test world failed and was removed", entity, error);
         if (!(entity instanceof Player)) {
-            entity.discard();
+            TestDummies.discard(entity);
         }
         if (entity.level() instanceof ServerLevel level) {
             failed(level, "tryitout.test.guard.entity");
@@ -127,7 +127,7 @@ public final class TestCrashGuard {
         }
         entities.sort((a, b) -> Integer.compare(rank(a), rank(b)));
         for (int i = 0; i < excess; i++) {
-            entities.get(i).discard();
+            TestDummies.discard(entities.get(i));
         }
     }
 

@@ -98,20 +98,14 @@ final class PaletteBar {
     void render(GuiGraphics graphics, Font font, int left, int top, double mouseX, double mouseY) {
         int size = SLOT - GAP;
         int hovered = slotAt(left, top, mouseX, mouseY);
-        UiTheme.box(graphics, left - 3, top - 3, width() + 6, size + 6, UiTheme.PANEL);
-        UiTheme.outline(graphics, left - 3, top - 3, width() + 6, size + 6, UiTheme.PANEL_BORDER);
+        UiTheme.panel(graphics, left - 3, top - 3, width() + 6, size + 6);
         for (int i = 0; i <= items.size(); i++) {
             int x = left + i * SLOT;
             boolean plus = i == items.size();
             boolean picked = i == selected && !plus;
-            UiTheme.box(graphics, x, top, size, size, i == hovered ? UiTheme.BUTTON_HOVER : UiTheme.BUTTON);
-            UiTheme.outline(graphics, x, top, size, size, picked ? UiTheme.ACCENT : UiTheme.BUTTON_BORDER);
-            if (picked) {
-                UiTheme.outline(graphics, x + 1, top + 1, size - 2, size - 2, UiTheme.ACCENT_DARK);
-            }
+            UiTheme.frame(graphics, picked ? "slot_selected" : i == hovered ? "button_hover" : "button", x, top, size, size);
             if (plus) {
-                graphics.drawCenteredString(font, "+", x + size / 2, top + (size - 8) / 2,
-                        i == hovered ? UiTheme.TEXT : UiTheme.ACCENT);
+                UiTheme.icon(graphics, "plus", x + (size - 16) / 2, top + (size - 16) / 2);
                 continue;
             }
             graphics.renderItem(items.get(i), x + (size - 16) / 2, top + (size - 16) / 2);

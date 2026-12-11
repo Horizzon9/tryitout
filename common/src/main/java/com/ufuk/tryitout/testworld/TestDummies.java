@@ -61,8 +61,59 @@ final class TestDummies {
     /** Dummies alive in the test level (rebuilt from a full scan every 5 s, e.g. after a server restart). */
     private static final java.util.Set<UUID> known = new java.util.HashSet<>();
 
+    /** Depth of TryItOut's own removals: only then may an immortal dummy go (see TestDummyEntityMixin). */
+    static int removing;
+
+    /** Discards any entity, an immortal dummy included. */
+    static void discard(Entity entity) {
+        removing++;
+        try {
+            entity.discard();
+        } finally {
+            removing--;
+        }
+    }
+
     static boolean isDummy(Entity entity) {
         return entity.getTags().contains(TAG);
+    }
+
+    /** Immortal: the room says dummies cannot die (a dummy outside any room stays immortal too). */
+    static boolean immortal(Entity dummy) {
+        return !killable(TestSessions.roomAt(dummy.getX(), dummy.getZ()));
+    }
+
+    /** Who hit each dummy since its last report: the damage report goes to that player alone. */
+    private static final Map<UUID, UUID> attackers = new HashMap<>();
+
+    static void noteAttacker(Entity dummy, ServerPlayer attacker) {
+        attackers.put(dummy.getUUID(), attacker.getUUID());
+    }
+
+    /**
+     * The player who caused this tick's damage: the one seen in the hurt event, else (weapons that skip it) the
+     * dummy's last attacker only if that hit is from this very moment, never a player who hit it earlier.
+     */
+    @org.jetbrains.annotations.Nullable
+    private static ServerPlayer attackerOf(LivingEntity dummy) {
+        UUID id = attackers.remove(dummy.getUUID());
+        if (id != null && dummy.level().getServer() != null) {
+            return dummy.level().getServer().getPlayerList().getPlayer(id);
+        }
+        if (dummy.getLastHurtByMob() instanceof ServerPlayer player
+                && dummy.tickCount - dummy.getLastHurtByMobTimestamp() <= 1) {
+            return player;
+        }
+        return null;
+    }
+
+    /** Health an immortal dummy would have lost (the change itself was refused); reported on the next tick. */
+    private static final Map<UUID, Float> pendingLoss = new HashMap<>();
+
+    static void recordLoss(LivingEntity dummy, float amount) {
+        if (amount > 0.0F && !Float.isNaN(amount)) {
+            pendingLoss.merge(dummy.getUUID(), Math.min(amount, (float) IMMORTAL_HEALTH), Float::sum);
+        }
     }
 
     static boolean killable(CompoundTag room) {
@@ -228,7 +279,7 @@ final class TestDummies {
     static String removeAll(ServerPlayer player, TestArea area) {
         for (Entity entity : dummies(player.serverLevel(), area)) {
             hitsTaken.remove(entity.getUUID());
-            entity.discard();
+            discard(entity);
         }
         respawns.removeIf(r -> !area.isOutside(r.x(), r.y(), r.z()));
         return "tryitout.test.dummy.removed";
@@ -240,7 +291,7 @@ final class TestDummies {
             if (entity.getUUID().equals(id)) {
                 hitsTaken.remove(id);
                 lastHealth.remove(id);
-                entity.discard();
+                discard(entity);
                 return;
             }
         }
@@ -259,13 +310,18 @@ final class TestDummies {
     /** After every tick of the test level: measure lost health, report it, heal back unless it may die. */
     static void tick(ServerLevel level) {
         long now = level.getGameTime();
+        DamagePopups.tick(level);
         if (now % 100 == 0) {
             known.clear();
+            List<Entity> stalePopups = new ArrayList<>();
             for (Entity entity : level.getAllEntities()) {
                 if (isDummy(entity)) {
                     known.add(entity.getUUID());
+                } else if (DamagePopups.stale(entity)) {
+                    stalePopups.add(entity);
                 }
             }
+            stalePopups.forEach(TestDummies::discard);
         }
         java.util.Iterator<UUID> ids = known.iterator();
         while (ids.hasNext()) {
@@ -274,23 +330,38 @@ final class TestDummies {
                 ids.remove();
                 continue;
             }
-            if (!(entity instanceof LivingEntity dummy) || !dummy.isAlive()) {
+            if (!(entity instanceof LivingEntity dummy)) {
                 continue;
             }
             CompoundTag room = TestSessions.roomAt(dummy.getX(), dummy.getZ());
-            float lost = lastHealth(dummy) - dummy.getHealth();
+            float lost;
+            if (!killable(room)) {
+                // Lower health is never applied (TestDummyMixin): the hit is what was recorded.
+                Float pending = pendingLoss.remove(dummy.getUUID());
+                lost = pending == null ? 0.0F : pending;
+                float health = dummy.getHealth();
+                if (Float.isNaN(health) || health < dummy.getMaxHealth()) {
+                    lost += Float.isNaN(health) ? dummy.getMaxHealth() : dummy.getMaxHealth() - health;
+                    dummy.setHealth(dummy.getMaxHealth());
+                }
+            } else {
+                if (!dummy.isAlive()) {
+                    continue;
+                }
+                lost = lastHealth(dummy) - dummy.getHealth();
+            }
             if (lost <= 0.0F) {
+                attackers.remove(dummy.getUUID());
                 continue;
             }
             hitsTaken.merge(dummy.getUUID(), 1, Integer::sum);
-            if (!killable(room)) {
-                dummy.setHealth(dummy.getMaxHealth());
-            }
             remember(dummy);
             rename(dummy, room);
-            if (dummy.getLastHurtByMob() instanceof ServerPlayer attacker) {
+            ServerPlayer attacker = attackerOf(dummy);
+            if (attacker != null) {
                 report(attacker, lost, now);
             }
+            DamagePopups.spawn(level, dummy, lost, false);
         }
         Iterator<Respawn> it = respawns.iterator();
         while (it.hasNext()) {
@@ -346,7 +417,11 @@ final class TestDummies {
             return true;
         }
         float lost = lastHealth(entity);
-        if (entity.getLastHurtByMob() instanceof ServerPlayer attacker && lost > 0.0F) {
+        ServerPlayer attacker = attackerOf(entity);
+        if (lost > 0.0F && entity.level() instanceof ServerLevel serverLevel) {
+            DamagePopups.spawn(serverLevel, entity, lost, true);
+        }
+        if (attacker != null && lost > 0.0F) {
             report(attacker, lost, entity.level().getGameTime());
             attacker.displayClientMessage(Component.translatable("tryitout.test.dummy.killed",
                     hitsTaken.getOrDefault(entity.getUUID(), 0) + 1).withStyle(ChatFormatting.RED), false);

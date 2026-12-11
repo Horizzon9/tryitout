@@ -47,7 +47,18 @@ public record RangedProfile(Kind kind, double speed, double gravity, double drag
         if (item instanceof ProjectileWeaponItem) {
             return new RangedProfile(Kind.BOW, 3.0, 0.05, 0.99, 2.0, 20, true);
         }
-        return null;
+        // Modded launchers that extend none of the vanilla classes: recognised by how they are used.
+        try {
+            return switch (item.getUseAnimation(stack)) {
+                case BOW -> new RangedProfile(Kind.BOW, 3.0, 0.05, 0.99, 2.0, 20, true);
+                case CROSSBOW -> new RangedProfile(Kind.CROSSBOW, 3.15, 0.05, 0.99, 2.0,
+                        Math.max(1, Math.min(200, item.getUseDuration(stack, holder))), true);
+                case SPEAR -> new RangedProfile(Kind.TRIDENT, 2.5, 0.05, 0.99, 8.0, 10, true);
+                default -> null;
+            };
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
     }
 
     /** True when the item is drawn / charged before it fires (bow, crossbow, trident). */

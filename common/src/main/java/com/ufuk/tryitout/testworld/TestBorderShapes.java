@@ -60,6 +60,11 @@ public final class TestBorderShapes {
         double x1 = box[3] + 1;
         double y1 = box[4] + 1;
         double z1 = box[5] + 1;
+        // Most moves are well inside the walls: nothing to add, nothing to allocate.
+        if (sweep.minX > x0 + 1.01 && sweep.maxX < x1 - 1.01 && sweep.minY > y0 + 1.01 && sweep.maxY < y1 - 1.01
+                && sweep.minZ > z0 + 1.01 && sweep.maxZ < z1 - 1.01) {
+            return List.of();
+        }
         List<VoxelShape> shapes = new ArrayList<>(6);
         add(shapes, sweep, new AABB(x0, y0, z0, x0 + 1, y1, z1));      // west
         add(shapes, sweep, new AABB(x1 - 1, y0, z0, x1, y1, z1));      // east
