@@ -11,5 +11,6 @@ import net.neoforged.fml.common.Mod;
 public final class TryItOutNeoForge {
     public TryItOutNeoForge(IEventBus modBus, ModContainer container) {
         TryItOut.init();
+        NeoForgeBorderEvents.register();
     }
 }

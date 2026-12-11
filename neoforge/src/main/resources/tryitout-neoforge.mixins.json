@@ -3,7 +3,11 @@
   "package": "com.ufuk.tryitout.neoforge.mixin",
   "compatibilityLevel": "JAVA_21",
   "minVersion": "0.8",
-  "mixins": [],
+  "mixins": [
+    "BlockCapabilityBorderMixin",
+    "BlockCapabilityCacheBorderMixin",
+    "EntityCapabilityBorderMixin"
+  ],
   "client": [
     "ClientLevelLoadEventMixin"
   ],

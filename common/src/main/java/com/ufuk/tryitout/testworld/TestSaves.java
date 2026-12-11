@@ -102,6 +102,7 @@ final class TestSaves {
         tag.putInt("Format", 3);
         // Items in saves made from now on carry only storage ids created in the test world (see ItemUuidGuard).
         tag.putBoolean(UUID_SAFE, true);
+        tag.putBoolean(LINK_SAFE, true);
         tag.putString("Name", name);
         tag.put("Room", room.copy());
         tag.put("Profile", profile.copy());
@@ -194,6 +195,8 @@ final class TestSaves {
 
     /** Marks saves whose items hold no real storage ids (older versions could copy a real backpack in). */
     private static final String UUID_SAFE = "UuidSafe";
+    /** Marks saves whose items hold no links to positions outside the test world (see ItemUuidGuard). */
+    private static final String LINK_SAFE = "LinkSafe";
 
     static java.util.Optional<CompoundTag> load(MinecraftServer server, UUID owner, String name) {
         java.util.Optional<CompoundTag> save = read(file(server, owner, name));
@@ -204,6 +207,12 @@ final class TestSaves {
                 if (removed > 0) {
                     com.ufuk.tryitout.TryItOut.LOGGER.info(
                             "TryItOut: removed {} storage links from the older save '{}'", removed, name);
+                }
+            } else if (!tag.getBoolean(LINK_SAFE)) {
+                int removed = ItemUuidGuard.stripRemoteLinks(tag);
+                if (removed > 0) {
+                    com.ufuk.tryitout.TryItOut.LOGGER.info(
+                            "TryItOut: removed {} links to other dimensions from the older save '{}'", removed, name);
                 }
             }
         });
