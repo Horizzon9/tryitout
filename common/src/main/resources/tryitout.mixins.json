@@ -14,6 +14,7 @@
     "TestBorderCollisionMixin",
     "TestCommandsMixin",
     "TestDirtyChunkMixin",
+    "TestDummyEntityMixin",
     "TestDummyMixin",
     "TestEntityRulesMixin",
     "TestExplosionMixin",

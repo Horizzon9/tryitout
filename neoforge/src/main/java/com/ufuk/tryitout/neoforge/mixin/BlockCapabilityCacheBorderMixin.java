@@ -2,10 +2,9 @@ package com.ufuk.tryitout.neoforge.mixin;
 
 import com.ufuk.tryitout.testworld.TestBoundary;
 import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Layer 1 border for cached lookups: a {@code BlockCapabilityCache} keeps the handler it found and hands it out
@@ -17,10 +16,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = BlockCapabilityCache.class, remap = false)
 public abstract class BlockCapabilityCacheBorderMixin {
-    @Inject(method = "getCapability()Ljava/lang/Object;", at = @At("HEAD"), cancellable = true)
-    private void tryitout$border(CallbackInfoReturnable<Object> cir) {
-        if (TestBoundary.cutsBlock(((BlockCapabilityCache<?, ?>) (Object) this).level())) {
-            cir.setReturnValue(null);
-        }
+    // Hot path (pipes ask their cache every tick): RETURN, no CallbackInfoReturnable allocation per call.
+    @ModifyReturnValue(method = "getCapability()Ljava/lang/Object;", at = @At("RETURN"))
+    private Object tryitout$border(Object original) {
+        return original != null && TestBoundary.cutsBlock(((BlockCapabilityCache<?, ?>) (Object) this).level())
+                ? null : original;
     }
 }

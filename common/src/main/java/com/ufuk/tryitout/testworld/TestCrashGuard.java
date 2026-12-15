@@ -90,7 +90,9 @@ public final class TestCrashGuard {
             recentErrors.clear();
             slowTicks = 0;
             // Deferred to the end of the tick: no profile swaps while the level is in the middle of ticking.
-            level.getServer().execute(() -> TestSessions.evacuateAll("tryitout.test.guard.fuse"));
+            net.minecraft.server.MinecraftServer server = level.getServer();
+            server.tell(new net.minecraft.server.TickTask(server.getTickCount(),
+                    () -> TestSessions.evacuateAll("tryitout.test.guard.fuse")));
         } finally {
             tripping = false;
         }
