@@ -39,8 +39,15 @@ hs_err_pid*
 .claude/
 __pycache__/
 
-# Release jars are kept in the (private) repo
+# Release jars are kept in the repo
 !publish/**/*.jar
 
 # Copies of LICENSE that only exist to be packed into the jars
 */src/main/resources/LICENSE_tryitout
+
+# Local working notes, never published
+AI_MEMORY.md
+CLAUDE.md
+AGENTS.md
+PROMPT_*.md
+publish/_deneme/
