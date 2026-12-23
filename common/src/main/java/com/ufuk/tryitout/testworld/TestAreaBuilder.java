@@ -214,10 +214,32 @@ final class TestAreaBuilder {
         placeBorder(level, to, after);
     }
 
+    /**
+     * Takes one block away, its block entity first. Some mods' blocks cannot be removed that way and throw: the block
+     * is gone by then (or is taken out here), and the rest of the area must still be cleared.
+     */
+    static void wipe(ServerLevel level, BlockPos pos) {
+        BlockState old = level.getBlockState(pos);
+        BlockState air = Blocks.AIR.defaultBlockState();
+        try {
+            level.removeBlockEntity(pos);
+            level.setBlock(pos, air, FLAGS);
+        } catch (RuntimeException | LinkageError e) {
+            TryItOut.LOGGER.debug("TryItOut: {} failed while it was removed", old, e);
+            net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkAt(pos);
+            chunk.removeBlockEntity(pos);
+            if (!level.getBlockState(pos).isAir()) {
+                chunk.getSection(chunk.getSectionIndex(pos.getY())).setBlockState(pos.getX() & 15, pos.getY() & 15,
+                        pos.getZ() & 15, air);
+            }
+            chunk.setUnsaved(true);
+            level.sendBlockUpdated(pos, old, air, FLAGS);
+        }
+    }
+
     /** Everything of the old (bigger) area that is outside the new build box: blocks and loose entities. */
     private static void wipeOutside(ServerLevel level, TestArea from, TestArea to) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        BlockState air = Blocks.AIR.defaultBlockState();
         for (int x = from.markerMinX(); x <= from.markerMaxX(); x++) {
             for (int z = from.markerMinZ(); z <= from.markerMaxZ(); z++) {
                 for (int y = from.bottomLimitY(); y <= from.markerTopY(); y++) {
@@ -229,8 +251,7 @@ final class TestAreaBuilder {
                     if (level.getBlockState(pos).isAir()) {
                         continue;
                     }
-                    level.removeBlockEntity(pos);
-                    level.setBlock(pos, air, FLAGS);
+                    wipe(level, pos);
                 }
             }
         }
@@ -347,7 +368,6 @@ final class TestAreaBuilder {
         return SandboxBounds.SIZES[SandboxBounds.SIZES.length - 1];
     }
 
-    /** Red glass on the edges of the border box; old barrier blocks on its faces are cleared. */
     /** Room setting: the red edges are hidden (only the invisible wall is left). */
     static final String BORDER_HIDDEN = "BorderHidden";
 
@@ -360,13 +380,20 @@ final class TestAreaBuilder {
         }
     }
 
+    /**
+     * Red glass on the edges of the border box, only where nothing is built (an unlimited area may have blocks
+     * there); old barrier blocks on its faces are cleared.
+     */
     private static void placeBorder(ServerLevel level, TestArea area, CompoundTag room) {
         boolean edges = !room.getBoolean(BORDER_HIDDEN) && !room.getBoolean(TestSessions.UNLIMITED);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         forEachShell(area, (x, y, z) -> {
+            BlockState state = level.getBlockState(pos.set(x, y, z));
             if (edges && area.isMarker(x, y, z)) {
-                level.setBlock(pos.set(x, y, z), MARKER, FLAGS);
-            } else if (level.getBlockState(pos.set(x, y, z)) == BARRIER) {
+                if (state.isAir() || state == BARRIER) {
+                    level.setBlock(pos, MARKER, FLAGS);
+                }
+            } else if (state == BARRIER) {
                 level.setBlock(pos, Blocks.AIR.defaultBlockState(), FLAGS);
             }
         });
@@ -413,11 +440,10 @@ final class TestAreaBuilder {
     }
 
     /**
-     * Wipes every block in the columns x0..x1, z0..z1 (what an unlimited area used). Only chunk sections that hold
-     * blocks are visited, so a big empty region costs little.
+     * Wipes every block and non-player entity in the chunks of the columns x0..x1, z0..z1. Only chunk sections that
+     * hold blocks are visited, so a big empty region costs little.
      */
     static void clearColumns(ServerLevel level, int x0, int z0, int x1, int z1) {
-        BlockState air = Blocks.AIR.defaultBlockState();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
             for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
@@ -433,8 +459,7 @@ final class TestAreaBuilder {
                             for (int z = cz << 4; z < (cz << 4) + 16; z++) {
                                 pos.set(x, y, z);
                                 if (!level.getBlockState(pos).isAir()) {
-                                    level.removeBlockEntity(pos);
-                                    level.setBlock(pos, air, FLAGS);
+                                    wipe(level, pos);
                                 }
                             }
                         }
@@ -451,28 +476,9 @@ final class TestAreaBuilder {
     /** Removes every block and non-player entity of the area (the unsaved test world is gone). */
     static void clear(ServerLevel level, TestArea area) {
         SableCompat.removeShips(level, area);
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        BlockState air = Blocks.AIR.defaultBlockState();
-        for (int x = area.markerMinX(); x <= area.markerMaxX(); x++) {
-            for (int z = area.markerMinZ(); z <= area.markerMaxZ(); z++) {
-                // A little below the border too (fluids cannot leave it any more; this catches older leftovers).
-                for (int y = Math.max(level.getMinBuildHeight(), area.bottomLimitY() - 16); y <= area.markerTopY();
-                        y++) {
-                    pos.set(x, y, z);
-                    if (level.getBlockState(pos).isAir()) {
-                        continue;
-                    }
-                    level.removeBlockEntity(pos);
-                    level.setBlock(pos, air, FLAGS);
-                }
-            }
-        }
-        AABB box = new AABB(area.markerMinX() - 4, area.bottomLimitY() - 16, area.markerMinZ() - 4,
-                area.markerMaxX() + 5, area.markerTopY() + 16, area.markerMaxZ() + 5);
-        List<Entity> loose = level.getEntities((Entity) null, box, entity -> !(entity instanceof Player));
-        for (Entity entity : loose) {
-            TestDummies.discard(entity);
-        }
+        // Whole chunks, a little past the border: areas are thousands of blocks apart.
+        clearColumns(level, area.markerMinX() - 4, area.markerMinZ() - 4, area.markerMaxX() + 4,
+                area.markerMaxZ() + 4);
     }
 
     /** Standing spot at the centre: on top of whatever is built there, or on the floor. */

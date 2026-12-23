@@ -1,8 +1,10 @@
 package com.ufuk.tryitout.testworld;
 
+import com.ufuk.tryitout.TryItOut;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,9 +19,11 @@ import net.minecraft.world.level.storage.LevelResource;
 /**
  * Per-player session files under {@code <world>/tryitout/}: {@code sessions/<uuid>.dat} holds the state
  * and the saved real profile (written with {@link AtomicFiles} before any swap), {@code slots.dat} the area
- * slot of every owner. Nothing here is kept only in memory.
+ * slot of every owner. All writes go through one background thread, in order: {@link #save} waits for its write
+ * (the swaps), {@link #saveSoon} does not (room settings), so the server thread does not stand still for the disk.
  */
 public final class SessionStore {
+    private static final OrderedWriter WRITER = new OrderedWriter("TryItOut sessions");
     private final Path root;
 
     public SessionStore(MinecraftServer server) {
@@ -66,46 +70,66 @@ public final class SessionStore {
         return root.resolve("sessions").resolve(player + ".dat");
     }
 
-    public Optional<Session> load(UUID player) {
-        return AtomicFiles.read(sessionFile(player), data -> Session.fromTag(readTag(data)));
+    /** The player's session on disk; empty when there is none. Fails when the file is there but stays locked. */
+    public Optional<Session> load(UUID player) throws IOException {
+        return WRITER.call(() -> AtomicFiles.read(sessionFile(player), data -> Session.fromTag(readTag(data))));
     }
 
+    /** Writes the session and returns when it is on disk. */
     public void save(UUID player, Session session) throws IOException {
-        AtomicFiles.write(sessionFile(player), writeTag(session.toTag()));
+        byte[] data = writeTag(session.toTag());
+        WRITER.call(() -> {
+            AtomicFiles.write(sessionFile(player), data);
+            return null;
+        });
     }
 
-    /** The most recently written session that still needs its real profile put back. */
-    public Optional<UUID> newestNeedingRecovery() {
-        Path dir = root.resolve("sessions");
-        if (!java.nio.file.Files.isDirectory(dir)) {
-            return Optional.empty();
-        }
-        try (var files = java.nio.file.Files.list(dir)) {
-            List<Path> sessions = files.filter(file -> file.getFileName().toString().endsWith(".dat"))
-                    .sorted(java.util.Comparator.comparingLong(SessionStore::modified).reversed()).toList();
-            for (Path file : sessions) {
-                String name = file.getFileName().toString();
-                try {
-                    UUID id = UUID.fromString(name.substring(0, name.length() - 4));
-                    if (load(id).map(session -> session.state().needsRecovery()).orElse(false)) {
-                        return Optional.of(id);
-                    }
-                } catch (IllegalArgumentException ignored) {
-                    // not a session file
-                }
+    /** Writes the session in the background (a change that may be lost in a crash: room settings, body damage). */
+    public void saveSoon(UUID player, Session session) {
+        CompoundTag copy = session.toTag().copy(); // the live tags may change while this is written
+        WRITER.later(() -> {
+            try {
+                AtomicFiles.write(sessionFile(player), writeTag(copy));
+            } catch (IOException | RuntimeException e) {
+                TryItOut.LOGGER.warn("TryItOut: could not save the test session of {}", player, e);
             }
-        } catch (IOException e) {
-            return Optional.empty();
-        }
-        return Optional.empty();
+        });
     }
 
-    private static long modified(Path file) {
+    /**
+     * The session is over: the file says REAL and its backup goes too. The backup would be the state before, with
+     * the old real profile in it, which must never be applied again.
+     */
+    public void finish(UUID player, Session done) throws IOException {
+        byte[] data = writeTag(done.toTag());
+        WRITER.call(() -> {
+            AtomicFiles.write(sessionFile(player), data);
+            AtomicFiles.retry(() -> Files.deleteIfExists(AtomicFiles.backup(sessionFile(player))));
+            return null;
+        });
+    }
+
+    /**
+     * The real profile an older TryItOut version may have left behind: it could close a session on disk while the
+     * player file still held the test character. That version kept the state before as the backup.
+     */
+    public Optional<Session> leftover(UUID player) {
+        Path backup = AtomicFiles.backup(sessionFile(player));
         try {
-            return java.nio.file.Files.getLastModifiedTime(file).toMillis();
-        } catch (IOException e) {
-            return 0L;
+            if (!Files.exists(backup)) {
+                return Optional.empty();
+            }
+            Session session = WRITER.call(() -> Session.fromTag(readTag(Files.readAllBytes(backup))));
+            return session.state().needsRecovery() && !session.real().isEmpty() ? Optional.of(session)
+                    : Optional.empty();
+        } catch (IOException | RuntimeException e) {
+            return Optional.empty();
         }
+    }
+
+    /** Finishes the queued writes. */
+    static void drain() {
+        WRITER.drain();
     }
 
     /** Area slot of {@code owner}; a new one is taken (and saved) the first time. */

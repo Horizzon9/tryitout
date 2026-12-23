@@ -29,6 +29,14 @@ import net.minecraft.world.level.storage.LevelResource;
  */
 final class TestSaves {
     static final int MAX_NAME = 32;
+    /** Compressing and writing a big save takes a while: off the server thread. Reads wait for it. */
+    private static final OrderedWriter WRITER = new OrderedWriter("TryItOut saves");
+
+    /** Name inside a save file, remembered while the file stays the same (a save can be several megabytes). */
+    private record Named(java.nio.file.attribute.FileTime modified, long size, String name) {
+    }
+
+    private static final java.util.Map<Path, Named> NAMES = new java.util.HashMap<>();
 
     private TestSaves() {
     }
@@ -51,28 +59,53 @@ final class TestSaves {
         return server.getWorldPath(LevelResource.ROOT).resolve("tryitout").resolve("saves").resolve(owner.toString());
     }
 
+    /** File name of a save, in lower case: no two saves differing only by case on Windows. */
+    static String key(String name) {
+        return name.toLowerCase(Locale.ROOT).replace(' ', '_');
+    }
+
     private static Path file(MinecraftServer server, UUID owner, String name) {
-        // File names in lower case: no two saves differing only by case on Windows.
-        return dir(server, owner).resolve(name.toLowerCase(Locale.ROOT).replace(' ', '_') + ".nbt");
+        return dir(server, owner).resolve(key(name) + ".nbt");
+    }
+
+    static void onServerStopped() {
+        WRITER.drain();
+        NAMES.clear();
     }
 
     static List<String> list(MinecraftServer server, UUID owner) {
         List<String> names = new ArrayList<>();
         Path dir = dir(server, owner);
+        WRITER.drain();
         if (!Files.isDirectory(dir)) {
             return names;
         }
         try (var files = Files.list(dir)) {
             for (Path path : files.filter(p -> p.getFileName().toString().endsWith(".nbt")).sorted().toList()) {
-                read(path).ifPresent(tag -> names.add(tag.getString("Name")));
+                String name = nameIn(path);
+                if (!name.isEmpty()) {
+                    names.add(name);
+                }
             }
         } catch (IOException e) {
-            return names;
+            com.ufuk.tryitout.TryItOut.LOGGER.warn("TryItOut: could not list the saved test worlds in {}", dir, e);
         }
         return names;
     }
 
+    private static String nameIn(Path path) throws IOException {
+        Named known = NAMES.get(path);
+        java.nio.file.attribute.FileTime modified = Files.getLastModifiedTime(path);
+        long size = Files.size(path);
+        if (known == null || known.size() != size || !known.modified().equals(modified)) {
+            known = new Named(modified, size, read(path).map(tag -> tag.getString("Name")).orElse(""));
+            NAMES.put(path, known);
+        }
+        return known.name();
+    }
+
     static boolean exists(MinecraftServer server, UUID owner, String name) {
+        WRITER.drain();
         return Files.exists(file(server, owner, name));
     }
 
@@ -94,10 +127,13 @@ final class TestSaves {
         return new BlockPos(area.minX() - 1, area.floorY(), area.minZ() - 1);
     }
 
+    /** Copies the area now and writes it in the background; {@code done} is told there whether it worked. */
     static void save(MinecraftServer server, UUID owner, String name, CompoundTag room, CompoundTag profile,
-            ServerLevel level, TestArea area, long[] changedChunks, int slot) throws IOException {
+            ServerLevel level, TestArea area, long[] changedChunks, int slot, java.util.function.Consumer<Boolean> done) {
         StructureTemplate template = new StructureTemplate();
-        template.fillFromWorld(level, origin(area), size(area), true, null);
+        // Without air (a 101 area has over a million empty cells): the area is empty when a save is loaded, except
+        // for the room itself, so its missing cells are listed.
+        template.fillFromWorld(level, origin(area), size(area), true, net.minecraft.world.level.block.Blocks.AIR);
         CompoundTag tag = new CompoundTag();
         tag.putInt("Format", 3);
         // Items in saves made from now on carry only storage ids created in the test world (see ItemUuidGuard).
@@ -107,10 +143,41 @@ final class TestSaves {
         tag.put("Room", room.copy());
         tag.put("Profile", profile.copy());
         tag.put("Structure", template.save(new CompoundTag()));
+        tag.putLongArray(MISSING, missingRoomCells(level, area, room));
         saveOutside(level, area, changedChunks, slot, tag);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        NbtIo.writeCompressed(tag, out);
-        AtomicFiles.write(file(server, owner, name), out.toByteArray());
+        Path path = file(server, owner, name);
+        WRITER.later(() -> {
+            boolean written = false;
+            try {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                NbtIo.writeCompressed(tag, out);
+                AtomicFiles.write(path, out.toByteArray());
+                written = true;
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                com.ufuk.tryitout.TryItOut.LOGGER.error("TryItOut: writing the test world save {} failed", path, e);
+            }
+            done.accept(written);
+        });
+    }
+
+    /** Floor, wall and ceiling cells that are empty now, relative to the box's corner. */
+    private static final String MISSING = "MissingRoomCells";
+
+    private static long[] missingRoomCells(ServerLevel level, TestArea area, CompoundTag room) {
+        BlockPos origin = origin(area);
+        it.unimi.dsi.fastutil.longs.LongList missing = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        for (BlockPos pos : BlockPos.betweenClosed(area.minX(), area.floorY(), area.minZ(), area.maxX(),
+                area.floorY(), area.maxZ())) {
+            if (level.getBlockState(pos).isAir()) {
+                missing.add(pos.subtract(origin).asLong());
+            }
+        }
+        for (BlockPos pos : TestAreaBuilder.structureCells(room, area).keySet()) {
+            if (level.getBlockState(pos).isAir()) {
+                missing.add(pos.subtract(origin).asLong());
+            }
+        }
+        return missing.toLongArray();
     }
 
     private static void addPart(ServerLevel level, net.minecraft.nbt.ListTag parts, int x0, int z0, int minY,
@@ -198,7 +265,8 @@ final class TestSaves {
     /** Marks saves whose items hold no links to positions outside the test world (see ItemUuidGuard). */
     private static final String LINK_SAFE = "LinkSafe";
 
-    static java.util.Optional<CompoundTag> load(MinecraftServer server, UUID owner, String name) {
+    static java.util.Optional<CompoundTag> load(MinecraftServer server, UUID owner, String name) throws IOException {
+        WRITER.drain();
         java.util.Optional<CompoundTag> save = read(file(server, owner, name));
         save.ifPresent(tag -> {
             if (!tag.getBoolean(UUID_SAFE)) {
@@ -221,6 +289,7 @@ final class TestSaves {
 
     static void delete(MinecraftServer server, UUID owner, String name) throws IOException {
         Path path = file(server, owner, name);
+        WRITER.drain();
         Files.deleteIfExists(path);
         Files.deleteIfExists(AtomicFiles.backup(path));
     }
@@ -230,6 +299,10 @@ final class TestSaves {
         StructureTemplate template = new StructureTemplate();
         template.load(level.holderLookup(Registries.BLOCK), save.getCompound("Structure"));
         BlockPos origin = save.getInt("Format") >= 2 ? origin(area) : legacyOrigin(area);
+        for (long cell : save.getLongArray(MISSING)) {
+            level.setBlock(origin.offset(BlockPos.of(cell)),
+                    net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+        }
         template.placeInWorld(level, origin, origin, new StructurePlaceSettings(), level.getRandom(), 2);
         for (net.minecraft.nbt.Tag raw : save.getList("Outside", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
@@ -256,7 +329,7 @@ final class TestSaves {
         }
     }
 
-    private static java.util.Optional<CompoundTag> read(Path path) {
+    private static java.util.Optional<CompoundTag> read(Path path) throws IOException {
         return AtomicFiles.read(path,
                 data -> NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.unlimitedHeap()));
     }

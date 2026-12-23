@@ -385,7 +385,7 @@ public abstract class AbstractSandboxLevel extends Level {
 
     private SceneLighting lighting() {
         SceneLighting lighting = world.lighting();
-        lighting.ensure(world.version(), world.bounds(), this, world::getState, faults);
+        lighting.ensure(world.version(), world.bounds(), this, world.states(), faults);
         return lighting;
     }
 

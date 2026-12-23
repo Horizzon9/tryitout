@@ -307,5 +307,8 @@
   "tryitout.test.join.not_in_test": "[TryItOut] Bu oyuncu test dünyasında değil.",
   "tryitout.test.join.already": "[TryItOut] Önce kendi test dünyandan çık.",
   "tryitout.tool.reset.confirm": "Bu odaya koyduğun bütün bloklar silinsin mi? Zemin, duvarlar ve ayarlar kalır. Geri alınamaz.",
-  "tryitout.test.save.auto": "[TryItOut] Test dünyan ayarlarıyla birlikte \"Auto save\" olarak kaydedildi."
+  "tryitout.test.save.auto": "[TryItOut] Test dünyan ayarlarıyla birlikte \"Auto save\" olarak kaydedildi.",
+  "tryitout.test.save.name_taken": "[TryItOut] Neredeyse aynı adda başka bir kayıtlı dünya var. Farklı bir ad seç.",
+  "tryitout.test.session_locked": "TryItOut kayıtlı gerçek karakterini okuyamadı (dosya kullanımda). Hiçbir şey değişmedi. Biraz sonra yeniden gir.",
+  "tryitout.test.restore_failed": "TryItOut gerçek karakterini tam olarak geri veremedi. Karakterin diskte güvende: yeniden gir. Tekrarlarsa sunucu günlüğünü mod yapımcısına gönder."
 }

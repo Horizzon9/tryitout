@@ -23,7 +23,10 @@ public final class AtomicFiles {
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                 StandardOpenOption.TRUNCATE_EXISTING)) {
-            channel.write(java.nio.ByteBuffer.wrap(data));
+            java.nio.ByteBuffer rest = java.nio.ByteBuffer.wrap(data);
+            while (rest.hasRemaining()) {
+                channel.write(rest);
+            }
             channel.force(true);
         }
         if (Files.exists(file)) {
@@ -66,14 +69,20 @@ public final class AtomicFiles {
         void run() throws IOException;
     }
 
-    /** Reads the file, or its backup when the file is missing or {@code parser} rejects it. */
-    public static <T> Optional<T> read(Path file, Parser<T> parser) {
+    /**
+     * Reads the file, or its backup when the file is missing or {@code parser} rejects it (broken). A file that is
+     * there but cannot be opened (locked for a moment) is no reason to use the backup: that is an older state, and
+     * for a player session an older state means an old profile. It is retried, then reported.
+     */
+    public static <T> Optional<T> read(Path file, Parser<T> parser) throws IOException {
         for (Path candidate : new Path[] {file, backup(file)}) {
             if (!Files.exists(candidate)) {
                 continue;
             }
+            byte[][] data = new byte[1][];
+            retry(() -> data[0] = Files.readAllBytes(candidate));
             try {
-                return Optional.of(parser.parse(Files.readAllBytes(candidate)));
+                return Optional.of(parser.parse(data[0]));
             } catch (IOException | RuntimeException e) {
                 // broken file: try the backup
             }

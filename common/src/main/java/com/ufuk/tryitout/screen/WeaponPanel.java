@@ -9,6 +9,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
@@ -33,14 +34,19 @@ final class WeaponPanel {
         renderLines(graphics, font, lines(rig, gameTime), rig.charge(gameTime), viewRight, viewTop);
     }
 
-    private static void renderLines(GuiGraphics graphics, Font font, List<Component> lines, double charge,
+    private static void renderLines(GuiGraphics graphics, Font font, List<Component> text, double charge,
             int viewRight, int viewTop) {
+        // Long lines are wrapped: a wider panel would hide the dummy in a small window.
+        List<FormattedCharSequence> lines = new ArrayList<>();
+        for (Component line : text) {
+            lines.addAll(font.split(line, WIDTH - PAD * 2));
+        }
         int left = viewRight - WIDTH - 4;
         int top = viewTop + 4;
         int height = lines.size() * LINE + PAD * 2 + 8;
         graphics.fill(left, top, left + WIDTH, top + height, 0xB0000000);
         int y = top + PAD;
-        for (Component line : lines) {
+        for (FormattedCharSequence line : lines) {
             graphics.drawString(font, line, left + PAD, y, 0xFFFFFF, false);
             y += LINE;
         }

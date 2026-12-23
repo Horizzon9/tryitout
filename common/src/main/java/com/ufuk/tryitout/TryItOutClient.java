@@ -5,7 +5,7 @@ import com.ufuk.tryitout.client.SandboxKeys;
 import com.ufuk.tryitout.client.SandboxTrigger;
 import com.ufuk.tryitout.config.SandboxConfig;
 import dev.architectury.platform.Platform;
-import com.ufuk.tryitout.screen.SandboxMenus;
+import com.ufuk.tryitout.screen.SuspendedScenes;
 import org.slf4j.Logger;
 
 /** Client entry point shared by both loaders: the pocket scene. Registers no blocks, items or entities. */
@@ -24,7 +24,7 @@ public final class TryItOutClient {
         if (Platform.isModLoaded("ponder")) {
             com.ufuk.tryitout.compat.ponder.PonderButtons.init();
         }
-        SandboxMenus.init();
+        SuspendedScenes.init();
         com.ufuk.tryitout.testworld.client.TestClient.init();
     }
 }

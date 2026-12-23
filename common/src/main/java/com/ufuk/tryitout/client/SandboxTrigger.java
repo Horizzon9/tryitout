@@ -2,6 +2,7 @@ package com.ufuk.tryitout.client;
 
 import com.ufuk.tryitout.compat.ponder.PonderCompat;
 import com.ufuk.tryitout.screen.SandboxScreen;
+import com.ufuk.tryitout.screen.SuspendedScenes;
 import dev.architectury.event.events.client.ClientTickEvent;
 import dev.architectury.event.events.client.ClientTooltipEvent;
 import java.util.List;
@@ -37,7 +38,7 @@ public final class SandboxTrigger {
 
     private static boolean eligible(Minecraft mc, Screen screen) {
         return screen != null && !(screen instanceof SandboxScreen) && mc.level != null && mc.player != null
-                && !PonderCompat.isPonderScreen(screen) && !HoveredItems.typing(screen);
+                && !SuspendedScenes.any() && !PonderCompat.isPonderScreen(screen) && !HoveredItems.typing(screen);
     }
 
     private static void tick(Minecraft mc) {

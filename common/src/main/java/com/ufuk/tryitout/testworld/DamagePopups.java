@@ -29,6 +29,11 @@ final class DamagePopups {
     private DamagePopups() {
     }
 
+    /** Server stopped. */
+    static void reset() {
+        live.clear();
+    }
+
     static void spawn(ServerLevel level, LivingEntity dummy, float damage, boolean killing) {
         String text = String.format(Locale.ROOT, damage >= 100 ? "%.0f" : "%.1f", damage);
         CompoundTag tag = new CompoundTag();

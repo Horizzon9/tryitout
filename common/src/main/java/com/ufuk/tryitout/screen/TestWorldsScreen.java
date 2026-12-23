@@ -73,7 +73,7 @@ public final class TestWorldsScreen extends Screen {
         y += 24 + 16;
         for (String name : shown) {
             addRenderableWidget(FlatButton.flat(Component.literal(name), b -> {
-                TestClient.request(TestActionPayload.Action.LOAD, name);
+                TestClient.enterOther(TestActionPayload.Action.LOAD, name, target);
                 closeAll();
             }).bounds(x, y, W - 24, 18).tooltip(Component.translatable("tryitout.test_worlds.load.tip")).build());
             addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_worlds.delete"),
@@ -90,7 +90,7 @@ public final class TestWorldsScreen extends Screen {
             y += 16;
             for (String host : hosts) {
                 addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_worlds.join", host), b -> {
-                    TestClient.request(TestActionPayload.Action.JOIN, host);
+                    TestClient.enterOther(TestActionPayload.Action.JOIN, host, target);
                     closeAll();
                 }).bounds(x, y, W, 18).tooltip(Component.translatable("tryitout.test_worlds.join.tip")).build());
                 y += 22;

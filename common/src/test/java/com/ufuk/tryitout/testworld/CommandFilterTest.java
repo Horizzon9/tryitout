@@ -37,6 +37,17 @@ class CommandFilterTest {
         assertEquals("tryitout.test.command.only_self", check("kill @e"));
         assertEquals("tryitout.test.command.only_self", check("tp Alex"));
         assertEquals("tryitout.test.command.only_self", check("give @p minecraft:stone"));
+        assertEquals("tryitout.test.command.only_self", check("give \"Alex\" minecraft:diamond"));
+        assertEquals("tryitout.test.command.only_self", check("give 'alex' minecraft:diamond"));
+        assertEquals("tryitout.test.command.only_self",
+                check("give 069a79f4-44e9-4726-a5be-fca90e38aaf5 minecraft:diamond"));
+        assertEquals("tryitout.test.command.only_self", check("tp 1-2-3-4-5"));
+    }
+
+    @Test
+    void blocksThatRunCommandsAreRefused() {
+        assertEquals("tryitout.test.command.not_allowed", check("setblock ~ ~ ~ minecraft:command_block{auto:1b}"));
+        assertEquals("tryitout.test.command.not_allowed", check("give @s minecraft:structure_block"));
     }
 
     @Test

@@ -90,6 +90,7 @@ public class SandboxScreen extends Screen {
     private int blockedAtOpen;
     /** True while a block GUI opened from the scene is shown on top: keep the scene alive. */
     private boolean suspended;
+    private final LightOverlay lightOverlay = new LightOverlay();
 
     public SandboxScreen(@Nullable Screen parent, ItemStack target) {
         this(parent, target, null);
@@ -113,7 +114,7 @@ public class SandboxScreen extends Screen {
 
     @Override
     protected void init() {
-        suspended = false;
+        resumeFromChild();
         if (scene == null) {
             blockedAtOpen = SandboxGuard.blockedCount();
             try {
@@ -179,6 +180,7 @@ public class SandboxScreen extends Screen {
                         if (inTest) {
                             com.ufuk.tryitout.testworld.client.TestClient.requestExit(null);
                         } else if (scene != null) {
+                            suspendForChild();
                             minecraft.setScreen(new TestWorldsScreen(this, target, scene.snapshot()));
                         }
                     }).style(inTest ? FlatButton.Style.DANGER : FlatButton.Style.ACCENT));
@@ -392,7 +394,9 @@ public class SandboxScreen extends Screen {
             whatW = Math.max(whatW, font.width(line[1]));
         }
         int w = keyW + whatW + 26;
-        int h = lines.length * 12 + 26;
+        // Small windows: the lines move closer together, so the panel stays inside the scene's frame.
+        int step = Math.clamp((viewHeight() - 38) / lines.length, 9, 12);
+        int h = lines.length * step + 26;
         int x = viewRight() - w - 6;
         int y = viewTop() + 6;
         graphics.pose().pushPose();
@@ -404,7 +408,7 @@ public class SandboxScreen extends Screen {
         for (Component[] line : lines) {
             graphics.drawString(font, line[0], x + 8, ly, com.ufuk.tryitout.screen.ui.UiTheme.TEXT, true);
             graphics.drawString(font, line[1], x + 16 + keyW, ly, com.ufuk.tryitout.screen.ui.UiTheme.MUTED, false);
-            ly += 12;
+            ly += step;
         }
         graphics.pose().popPose();
     }
@@ -470,11 +474,15 @@ public class SandboxScreen extends Screen {
                 }
             }
             if (showLight) {
-                LightOverlay.render(graphics, font, scene, view(),
+                lightOverlay.render(graphics, font, scene, camera, view(),
                         SceneMath.projection((float) viewWidth() / viewHeight()), viewLeft(), viewTop(), viewWidth(),
                         viewHeight(), SKY_DARKEN[daylight]);
-                graphics.drawString(font, Component.translatable("tryitout.light.legend"), viewLeft() + 4,
-                        viewTop() + 14, 0xFFFFFF);
+                int legendY = viewTop() + 14;
+                for (net.minecraft.util.FormattedCharSequence line : font.split(
+                        Component.translatable("tryitout.light.legend"), viewWidth() - 8)) {
+                    graphics.drawString(font, line, viewLeft() + 4, legendY, 0xFFFFFF);
+                    legendY += 10;
+                }
             }
             renderPowerMarkers(graphics);
             if (weapon()) {
@@ -539,9 +547,12 @@ public class SandboxScreen extends Screen {
         WeaponPanel.renderPopups(graphics, font, rig, time, partialTick, viewProjection, viewLeft(), viewTop(),
                 viewWidth(), viewHeight());
         WeaponPanel.render(graphics, font, rig, time, viewRight(), viewTop());
-        graphics.drawString(font, Component.translatable(rig.ranged() != null ? "tryitout.weapon.hint_ranged"
-                : "tryitout.weapon.hint").withStyle(ChatFormatting.GRAY),
-                viewLeft() + 4, viewBottom() - 12, 0xFFFFFF);
+        var hint = font.split(Component.translatable(rig.ranged() != null ? "tryitout.weapon.hint_ranged"
+                : "tryitout.weapon.hint").withStyle(ChatFormatting.GRAY), viewWidth() - 8);
+        for (int i = 0; i < hint.size(); i++) {
+            graphics.drawString(font, hint.get(i), viewLeft() + 4, viewBottom() - 12 - (hint.size() - 1 - i) * 10,
+                    0xFFFFFF);
+        }
         graphics.disableScissor();
     }
 
@@ -684,10 +695,6 @@ public class SandboxScreen extends Screen {
                 BlockPos pos = hit.getBlockPos();
                 int value = scene.world().power(pos) > 0 ? 0 : 15;
                 scene.setPower(pos, value);
-                TryItOutClient.LOGGER.info("TryItOut: power tool {} -> {} (now {})", pos.toShortString(), value,
-                        scene.world().power(pos));
-            } else {
-                TryItOutClient.LOGGER.info("TryItOut: power tool click hit no block");
             }
             return;
         }
@@ -836,11 +843,13 @@ public class SandboxScreen extends Screen {
     /** Called before a block GUI replaces this screen: {@link #removed()} must not free the scene. */
     void suspendForChild() {
         suspended = true;
+        SuspendedScenes.add(this);
     }
 
     /** The block GUI closed and this screen is shown again. */
     void resumeFromChild() {
         suspended = false;
+        SuspendedScenes.remove(this);
     }
 
     /** The block GUI was replaced by something else: free everything now (rule 4). */

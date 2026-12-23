@@ -31,8 +31,8 @@ public final class TestProfiles {
     /**
      * A fresh "second character": built from the real NBT so the entity keeps its identity, with everything a
      * player carries or has reset: empty inventory and ender chest, full health and food, no XP, no effects,
-     * Creative. Mod data attached to the player is copied (B7 decides per mod); none of it ever flows back,
-     * because leaving loads the saved real NBT over the player.
+     * Creative. Mod data attached to the player is copied; none of it ever flows back, because leaving replaces
+     * everything on the player with the saved real NBT ({@link ProfileLeftovers}).
      */
     public static CompoundTag blankTestProfile(CompoundTag real, float maxHealth) {
         CompoundTag tag = real.copy();
@@ -71,20 +71,20 @@ public final class TestProfiles {
 
     /**
      * {@code freshEntity}: the player entity was just created (respawn), so nothing worn has its bonuses applied yet
-     * and Curios must equip everything it finds.
+     * and Curios must equip everything it finds. The same is true for one that has just joined.
      */
     public static void apply(ServerPlayer player, CompoundTag profile, boolean freshEntity) {
         player.stopRiding();
-        player.removeAllEffects();
-        // The entity keeps its own identity: a profile never changes whose player this is.
-        CompoundTag own = profile.copy();
-        own.remove("UUID");
         // Curios only unequips (bonuses off, client synced) what it sees leave a slot: tell the new slots what
         // was worn before the swap.
-        CuriosCompat.Worn worn = freshEntity ? null : CuriosCompat.worn(player);
+        CuriosCompat.Worn worn = freshEntity || player.tickCount == 0 ? null : CuriosCompat.worn(player);
+        CompoundTag own = ProfileLeftovers.clear(player, profile);
+        own.remove("UUID"); // the entity keeps its own identity: a profile never changes whose player this is
         player.load(own);
+        player.getRecipeBook().sendInitialRecipeBook(player);
         CuriosCompat.handOver(player, worn);
         CosArmorCompat.load(player, profile);
+        oweHealth(player, profile.getFloat("Health"), profile.getFloat("AbsorptionAmount"));
         // Each profile has its own game mode (creative in the test world never carries over): set it explicitly
         // so the client and the abilities follow at once, whatever path the teleport takes.
         if (profile.contains("playerGameType", net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)) {
@@ -95,5 +95,54 @@ public final class TestProfiles {
         }
         player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
         player.fallDistance = 0.0F;
+    }
+
+    /** Health (and golden hearts) a loaded profile had above what the bare player can have. */
+    private record OwedHealth(ServerPlayer player, float health, float given, float absorption, int until) {
+    }
+
+    private static final java.util.Map<java.util.UUID, OwedHealth> owed = new java.util.HashMap<>();
+
+    /**
+     * The game cuts loaded health to the maximum of that moment, and the bonuses of armour and Curios only come back
+     * with the next ticks: someone with 40 health would come back with 20.
+     */
+    private static void oweHealth(ServerPlayer player, float health, float absorption) {
+        if (health > player.getHealth() || absorption > player.getMaxAbsorption()) {
+            owed.put(player.getUUID(), new OwedHealth(player, health, player.getHealth(), absorption,
+                    player.server.getTickCount() + 10));
+        } else {
+            owed.remove(player.getUUID());
+        }
+    }
+
+    /** Pays {@link #oweHealth} as the bonuses return; not to someone hurt since. */
+    static void payHealth(ServerPlayer player) {
+        OwedHealth debt = owed.get(player.getUUID());
+        if (debt == null) {
+            return;
+        }
+        if (debt.player() != player || player.isDeadOrDying() || player.getHealth() < debt.given()
+                || player.server.getTickCount() > debt.until()) {
+            owed.remove(player.getUUID());
+            return;
+        }
+        float golden = Math.min(debt.absorption(), player.getMaxAbsorption());
+        if (golden > player.getAbsorptionAmount()) {
+            player.setAbsorptionAmount(golden);
+        }
+        float now = Math.min(debt.health(), player.getMaxHealth());
+        if (now > player.getHealth()) {
+            player.setHealth(now);
+            owed.put(player.getUUID(), new OwedHealth(player, debt.health(), now, debt.absorption(), debt.until()));
+        }
+        if (player.getHealth() >= debt.health() && player.getAbsorptionAmount() >= debt.absorption()) {
+            owed.remove(player.getUUID());
+        }
+    }
+
+    /** Another world starts: nothing is owed there. */
+    static void forget() {
+        owed.clear();
     }
 }

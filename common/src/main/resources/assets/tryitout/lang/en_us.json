@@ -307,5 +307,8 @@
   "tryitout.test.join.not_in_test": "[TryItOut] That player is not in a test world.",
   "tryitout.test.join.already": "[TryItOut] Leave your own test world first.",
   "tryitout.tool.reset.confirm": "Remove every block you placed in this room? Floor, walls and settings stay. This cannot be undone.",
-  "tryitout.test.save.auto": "[TryItOut] Your test world was saved as \"Auto save\" (with its settings)."
+  "tryitout.test.save.auto": "[TryItOut] Your test world was saved as \"Auto save\" (with its settings).",
+  "tryitout.test.save.name_taken": "[TryItOut] Another saved world has almost the same name. Choose a different one.",
+  "tryitout.test.session_locked": "TryItOut could not read your saved real character (the file is in use). Nothing was changed. Please join again in a moment.",
+  "tryitout.test.restore_failed": "TryItOut could not give your real character back completely. It is safe on disk: please join again. If this repeats, send the server log to the mod's author."
 }

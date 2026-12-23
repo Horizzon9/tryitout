@@ -5,11 +5,29 @@
   "minVersion": "0.8",
   "mixins": [
     "AdvancedPeripheralsInventoryManagerMixin",
+    "Ae2GridContextMixin",
+    "Ae2QuantumBridgeMixin",
+    "Ae2SpatialCellMixin",
+    "AmadronOffersMixin",
+    "AmadronOrderMixin",
+    "ArsDelayedSpellMixin",
     "BlockCapabilityBorderMixin",
     "BlockCapabilityCacheBorderMixin",
+    "CompactMachinesNewRoomMixin",
+    "CompactMachinesUpgradesMixin",
+    "CreateStockLinkMixin",
+    "EnderDrivesScopeMixin",
+    "EnderStorageTileMixin",
     "EntangledBindMixin",
+    "EntangledReachMixin",
     "EntityCapabilityBorderMixin",
-    "JustDireThingsSwapperMixin"
+    "FluxControllerMixin",
+    "IntegratedNetworkContextMixin",
+    "JustDireThingsSwapperMixin",
+    "MekanismNetworkContextMixin",
+    "PayloadContextMixin",
+    "PowahBindingCardMixin",
+    "RftoolsScanFilesMixin"
   ],
   "client": [
     "ClientLevelLoadEventMixin"

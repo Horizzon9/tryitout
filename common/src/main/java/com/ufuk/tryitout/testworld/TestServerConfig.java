@@ -11,8 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * {@code config/tryitout-server.json}: rules of the server-side test world, set by the server admin (in
@@ -24,7 +26,7 @@ public final class TestServerConfig {
     public static final int MAX_AREA = 128;
     public static final int MAX_SAVES = 20;
     /** Version of the file layout; older files are brought up to date when read. */
-    public static final int CONFIG_VERSION = 4;
+    public static final int CONFIG_VERSION = 5;
     /** areaSize every file written before version 2 had by default (the big 51 / 101 areas did not exist yet). */
     private static final int OLD_DEFAULT_AREA = 25;
     /** The 15 non-default dye colours; Refined Storage 2 registers each coloured block as {@code <colour>_<id>}. */
@@ -34,19 +36,10 @@ public final class TestServerConfig {
     private static final List<String> POWAH_TIERS = List.of("starter", "basic", "hardened", "blazing", "niotic",
             "spirited", "nitro");
     /**
-     * Block bans added in version 4. Ids read from each mod's 1.21.1 source (not from an installed jar; see
-     * AI_MEMORY.md): Mekanism QIO (one storage per frequency for the whole server), AE2 spatial IO port (writes
-     * into the shared spatial storage dimension), Flux Networks (one network per id for the whole server),
-     * Tesseract and Functional Storage's ender drawer (frequencies kept in overworld data), XNet's antenna dish
-     * (infinite range, also across dimensions), Powah's ender cells / gates (one energy network per owner, kept in
-     * overworld data) and player transmitters (charge their bound player in any world), and Refined Storage 2's
-     * coloured network transmitters / receivers.
-     * Files written before version 4 get these added once; entries the admin removed later stay removed.
+     * Every ban versions 1 to 4 wrote by default. Since version 5 nothing is banned by default: these blocks work in
+     * the test world, cut off from the real one. Older files lose these entries once; what the admin added stays.
      */
-    static final List<String> V4_BLOCKS = v4Blocks();
-    /** Item bans added in version 4 (see {@link #V4_BLOCKS}). */
-    static final List<String> V4_ITEMS = List.of("mekanism:portable_qio_dashboard",
-            "refinedstorage:creative_wireless_grid");
+    static final Set<String> OLD_BANS = oldBans();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private static Values current = new Values();
@@ -63,7 +56,9 @@ public final class TestServerConfig {
                 + " invulnerable: players take no damage in the test world (falling into the void and /kill still"
                 + " work). allowDirectJoin: '/tryitout join <player>' (or the list in the game) joins a friend's"
                 + " test world without an invitation. autoSaveOnExit: leaving the test world normally saves it as"
-                + " 'Auto save' (not counted in saveLimit).";
+                + " 'Auto save' (not counted in saveLimit). bannedBlocks / bannedItems: ids that cannot be used in the"
+                + " test world; empty by default, because blocks that share storage between dimensions only reach"
+                + " each other inside the test world.";
         /**
          * Largest test world floor (5..128). Players pick 5/7/9/15/25/51/101 inside the test world; sizes above
          * this are not offered. Big areas take a moment to build.
@@ -94,23 +89,10 @@ public final class TestServerConfig {
         public boolean restrictCommands = false;
         /** With restrictCommands: command names allowed on top of the built-in simple list, e.g. "create". */
         public List<String> extraCommands = new ArrayList<>();
-        /** Block ids that cannot be placed or used inside the test world (cross-dimension storage and the like). */
-        public List<String> bannedBlocks = new ArrayList<>(List.of(
-                "enderstorage:ender_chest", "enderstorage:ender_tank",
-                "ae2:quantum_link", "ae2:quantum_ring",
-                "refinedstorage:network_transmitter", "refinedstorage:network_receiver",
-                "mekanism:quantum_entangloporter"));
-        /** Item ids that cannot be used inside the test world. */
-        public List<String> bannedItems = new ArrayList<>(List.of(
-                "enderstorage:ender_pouch",
-                "ae2:wireless_terminal", "ae2:wireless_crafting_terminal",
-                "refinedstorage:wireless_grid", "refinedstorage:wireless_crafting_grid", "refinedstorage:portable_grid"));
-
-        {
-            // Bans added in version 4 (after both lists above exist).
-            bannedBlocks.addAll(V4_BLOCKS);
-            bannedItems.addAll(V4_ITEMS);
-        }
+        /** Block ids that cannot be placed or used inside the test world (none by default). */
+        public List<String> bannedBlocks = new ArrayList<>();
+        /** Item ids that cannot be used inside the test world (none by default). */
+        public List<String> bannedItems = new ArrayList<>();
 
         /** Copy with every value clamped to its valid range; list entries trimmed, lower-cased, de-duplicated. */
         public Values sanitized() {
@@ -130,19 +112,11 @@ public final class TestServerConfig {
             v.extraCommands = clean(extraCommands);
             v.bannedBlocks = clean(bannedBlocks);
             v.bannedItems = clean(bannedItems);
-            if (configVersion < 4) {
-                addMissing(v.bannedBlocks, V4_BLOCKS);
-                addMissing(v.bannedItems, V4_ITEMS);
+            if (configVersion < 5) {
+                v.bannedBlocks.removeAll(OLD_BANS);
+                v.bannedItems.removeAll(OLD_BANS);
             }
             return v;
-        }
-
-        private static void addMissing(List<String> list, List<String> extra) {
-            for (String id : extra) {
-                if (!list.contains(id)) {
-                    list.add(id);
-                }
-            }
         }
 
         private static List<String> clean(List<String> raw) {
@@ -166,8 +140,14 @@ public final class TestServerConfig {
         }
     }
 
-    private static List<String> v4Blocks() {
-        List<String> ids = new ArrayList<>(List.of(
+    private static Set<String> oldBans() {
+        Set<String> ids = new HashSet<>(List.of(
+                "enderstorage:ender_chest", "enderstorage:ender_tank", "enderstorage:ender_pouch",
+                "ae2:quantum_link", "ae2:quantum_ring", "ae2:wireless_terminal", "ae2:wireless_crafting_terminal",
+                "refinedstorage:network_transmitter", "refinedstorage:network_receiver",
+                "refinedstorage:wireless_grid", "refinedstorage:wireless_crafting_grid",
+                "refinedstorage:portable_grid", "refinedstorage:creative_wireless_grid",
+                "mekanism:quantum_entangloporter", "mekanism:portable_qio_dashboard",
                 "mekanism:qio_drive_array", "mekanism:qio_dashboard", "mekanism:qio_importer",
                 "mekanism:qio_exporter", "mekanism:qio_redstone_adapter",
                 "ae2:spatial_io_port",
@@ -186,7 +166,7 @@ public final class TestServerConfig {
             ids.add("refinedstorage:" + colour + "_network_transmitter");
             ids.add("refinedstorage:" + colour + "_network_receiver");
         }
-        return List.copyOf(ids);
+        return Set.copyOf(ids);
     }
 
     private TestServerConfig() {

@@ -217,6 +217,12 @@ public final class TestClient {
         }
     }
 
+    /** Enters a saved or a friend's test world; {@code target} is what the scene opened after leaving is about. */
+    public static void enterOther(TestActionPayload.Action action, String name, ItemStack target) {
+        lastTarget = target.isEmpty() ? new ItemStack(net.minecraft.world.level.block.Blocks.STONE) : target.copy();
+        request(action, name);
+    }
+
     /** Enters the test world with the pocket scene's room. */
     public static void enter(ItemStack target, SceneSnapshot room) {
         if (!available()) {

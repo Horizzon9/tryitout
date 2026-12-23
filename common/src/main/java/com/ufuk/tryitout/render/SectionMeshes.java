@@ -193,7 +193,11 @@ final class SectionMeshes implements AutoCloseable {
                 continue;
             }
             if (type.sortOnUpload()) {
-                section.sortState = mesh.sortQuads(sortMemory(), VertexSorting.byDistance(eye.x, eye.y, eye.z));
+                MeshData.SortState state = mesh.sortQuads(sortMemory(),
+                        VertexSorting.byDistance(eye.x, eye.y, eye.z));
+                if (type == RenderType.translucent()) { // the only layer sorted again; tripwire has its own quads
+                    section.sortState = state;
+                }
             }
             VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
             buffer.bind();

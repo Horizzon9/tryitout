@@ -1,5 +1,6 @@
 package com.ufuk.tryitout.mixin;
 
+import com.ufuk.tryitout.testworld.TestBoundary;
 import com.ufuk.tryitout.testworld.TestWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
@@ -31,6 +32,14 @@ public abstract class TestPlayerRulesMixin {
     @Inject(method = "awardStat", at = @At("HEAD"), cancellable = true)
     private void tryitout$noTestStats(Stat<?> stat, int amount, CallbackInfo ci) {
         if (TestWorld.isTestWorld(((ServerPlayer) (Object) this).level())) {
+            ci.cancel();
+        }
+    }
+
+    /** Experience is worth items (repairs, trades): the test world gives none to a player in the real world. */
+    @Inject(method = {"giveExperiencePoints", "giveExperienceLevels"}, at = @At("HEAD"), cancellable = true)
+    private void tryitout$noExperienceOut(int amount, CallbackInfo ci) {
+        if (TestBoundary.cutsWrite((ServerPlayer) (Object) this)) {
             ci.cancel();
         }
     }

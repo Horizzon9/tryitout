@@ -105,6 +105,9 @@ public final class WeaponRig {
     private long drawStart = -1;
     private int hop;
     private Swing last;
+    private double rangeEye = Double.NaN;
+    private double flatRange;
+    private double maxRange;
 
     private WeaponRig(SandboxClientView view, ItemStack item, PreviewPlayer player, ArmorStand dummy,
             CombatStats stats, @Nullable RangedProfile ranged, SandboxParticles particles) {
@@ -403,13 +406,24 @@ public final class WeaponRig {
 
     /** Horizontal distance of a flat (0 degree) full-power shot until it reaches the floor. */
     public double flatRange() {
-        return ranged == null ? 0.0 : Ballistics.simulate(eye().y, ranged.speed(), 0.0, ranged.gravity(),
-                ranged.drag(), FLOOR_TOP).distance();
+        updateRanges();
+        return flatRange;
     }
 
     public double maxRange() {
-        return ranged == null ? 0.0 : Ballistics.maxRange(eye().y, ranged.speed(), ranged.gravity(), ranged.drag(),
-                FLOOR_TOP);
+        updateRanges();
+        return maxRange;
+    }
+
+    /** Both are shown every frame, but cost a simulated flight (or dozens): only when the eye height changed. */
+    private void updateRanges() {
+        double eye = eye().y;
+        if (ranged != null && eye != rangeEye) {
+            rangeEye = eye;
+            flatRange = Ballistics.simulate(eye, ranged.speed(), 0.0, ranged.gravity(), ranged.drag(), FLOOR_TOP)
+                    .distance();
+            maxRange = Ballistics.maxRange(eye, ranged.speed(), ranged.gravity(), ranged.drag(), FLOOR_TOP);
+        }
     }
 
     /** Ruler marks along the path: (floor position, label). */

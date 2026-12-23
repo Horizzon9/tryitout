@@ -31,7 +31,7 @@ public abstract class TestExplosionMixin {
     @Inject(method = "explode", at = @At("TAIL"))
     private void tryitout$spareProtected(CallbackInfo ci) {
         if (level instanceof ServerLevel server && TestWorld.isTestWorld(server)) {
-            toBlow.removeIf(TestSessions::unbreakable);
+            toBlow.removeIf(pos -> TestSessions.unbreakable(server, pos));
         }
     }
 }

@@ -3,6 +3,7 @@ package com.ufuk.tryitout.testworld;
 import java.util.Collection;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Which commands a player inside the test world may run (when the room's commands are on). A short, fixed list
@@ -16,6 +17,11 @@ public final class CommandFilter {
             "enchant", "xp", "experience", "summon", "kill", "setblock", "fill");
     /** Commands whose arguments start with coordinates at these token positions (after the command name). */
     private static final int MAX_COORDINATE_DISTANCE = 64;
+    private static final Pattern UUID_ANYWHERE =
+            Pattern.compile("[0-9a-f]{1,8}-[0-9a-f]{1,4}-[0-9a-f]{1,4}-[0-9a-f]{1,4}-[0-9a-f]{1,12}");
+    /** Blocks that run commands or load structures by themselves. */
+    private static final Pattern OPERATOR_BLOCK =
+            Pattern.compile("command_block|structure_block|jigsaw");
 
     private CommandFilter() {
     }
@@ -55,8 +61,12 @@ public final class CommandFilter {
             if (token.startsWith("@") && !token.startsWith("@s")) {
                 return "tryitout.test.command.only_self";
             }
-            if (others.contains(token)) {
+            // "Name" and 'Name' name a player as well; a UUID can stand for any player or entity.
+            if (others.contains(token.replaceAll("[\"'\\\\]", "")) || UUID_ANYWHERE.matcher(token).find()) {
                 return "tryitout.test.command.only_self";
+            }
+            if (OPERATOR_BLOCK.matcher(token).find()) {
+                return "tryitout.test.command.not_allowed";
             }
         }
         if (name.equals("setblock") || name.equals("fill") || name.equals("summon")) {

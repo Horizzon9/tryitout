@@ -44,27 +44,29 @@ class TestServerConfigTest {
     }
 
     @Test
-    void version4BansReachOldFiles() {
-        // A version 3 file keeps the admin's own list and gets the version 4 bans added once.
-        TestServerConfig.Values old = TestServerConfig.parse(
-                "{\"configVersion\": 3, \"bannedBlocks\": [\"mymod:portal\"], \"bannedItems\": []}");
-        assertTrue(old.bannedBlocks.contains("mymod:portal"));
-        assertTrue(old.bannedBlocks.containsAll(TestServerConfig.V4_BLOCKS));
-        assertTrue(old.bannedItems.containsAll(TestServerConfig.V4_ITEMS));
-        assertEquals(TestServerConfig.CONFIG_VERSION, old.configVersion);
-        // An entry the admin removed from a version 4 file stays removed.
-        TestServerConfig.Values current = TestServerConfig.parse(
-                "{\"configVersion\": 4, \"bannedBlocks\": [\"mymod:portal\"], \"bannedItems\": []}");
-        assertEquals(List.of("mymod:portal"), current.bannedBlocks);
-        assertTrue(current.bannedItems.isEmpty());
+    void nothingIsBannedByDefault() {
+        TestServerConfig.Values values = TestServerConfig.parse("{}");
+        assertTrue(values.bannedBlocks.isEmpty());
+        assertTrue(values.bannedItems.isEmpty());
+        assertEquals(TestServerConfig.CONFIG_VERSION, values.configVersion);
     }
 
     @Test
-    void defaultsHoldTheVersion4BansOnce() {
-        TestServerConfig.Values values = TestServerConfig.parse("{}");
-        assertTrue(values.bannedBlocks.containsAll(TestServerConfig.V4_BLOCKS));
-        assertTrue(values.bannedBlocks.contains("refinedstorage:red_network_transmitter"));
-        assertTrue(values.bannedBlocks.contains("powah:ender_cell_nitro"));
-        assertEquals(values.bannedBlocks.size(), new java.util.HashSet<>(values.bannedBlocks).size());
+    void oldFilesLoseTheOldDefaultsButKeepTheAdminsOwn() {
+        for (int version = 0; version < 5; version++) {
+            TestServerConfig.Values old = TestServerConfig.parse("{\"configVersion\": " + version
+                    + ", \"bannedBlocks\": [\"mymod:portal\", \"enderstorage:ender_chest\","
+                    + " \"powah:ender_cell_nitro\", \"refinedstorage:red_network_transmitter\"],"
+                    + " \"bannedItems\": [\"ae2:wireless_terminal\", \"mymod:wand\"]}");
+            assertEquals(List.of("mymod:portal"), old.bannedBlocks);
+            assertEquals(List.of("mymod:wand"), old.bannedItems);
+        }
+    }
+
+    @Test
+    void aBanTheAdminAddsNowStays() {
+        TestServerConfig.Values values = TestServerConfig.parse(
+                "{\"configVersion\": 5, \"bannedBlocks\": [\"enderstorage:ender_chest\"]}");
+        assertEquals(List.of("enderstorage:ender_chest"), values.bannedBlocks);
     }
 }

@@ -2,6 +2,7 @@ package com.ufuk.tryitout.compat.ponder;
 
 import com.ufuk.tryitout.client.SandboxKeys;
 import com.ufuk.tryitout.screen.SandboxScreen;
+import com.ufuk.tryitout.screen.SuspendedScenes;
 import com.ufuk.tryitout.testworld.client.TestClient;
 import dev.architectury.event.EventResult;
 import dev.architectury.event.events.client.ClientGuiEvent;
@@ -31,7 +32,8 @@ public final class PonderButtons {
 
     public static void init() {
         ClientGuiEvent.INIT_POST.register((screen, access) -> {
-            if (!PonderCompat.isPonderScreen(screen) || Minecraft.getInstance().level == null) {
+            if (!PonderCompat.isPonderScreen(screen) || Minecraft.getInstance().level == null
+                    || SuspendedScenes.any()) {
                 return;
             }
             int y = screen.height - 20 - 31;
@@ -45,7 +47,7 @@ public final class PonderButtons {
                     Component.translatable("tryitout.ponder.scene"), () -> openScene(screen)));
         });
         ClientScreenInputEvent.KEY_PRESSED_PRE.register((mc, screen, keyCode, scanCode, modifiers) -> {
-            if (!PonderCompat.isPonderScreen(screen) || mc.level == null) {
+            if (!PonderCompat.isPonderScreen(screen) || mc.level == null || SuspendedScenes.any()) {
                 return EventResult.pass();
             }
             if (SandboxKeys.PONDER_TEST.matches(keyCode, scanCode) && testWorldAllowed()) {

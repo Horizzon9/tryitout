@@ -58,6 +58,17 @@ final class TestDummies {
     private TestDummies() {
     }
 
+    /** Server stopped: the next world starts without this one's dummies. */
+    static void reset() {
+        recent.clear();
+        hitsTaken.clear();
+        respawns.clear();
+        known.clear();
+        attackers.clear();
+        pendingLoss.clear();
+        lastHealth.clear();
+    }
+
     /** Dummies alive in the test level (rebuilt from a full scan every 5 s, e.g. after a server restart). */
     private static final java.util.Set<UUID> known = new java.util.HashSet<>();
 
@@ -252,6 +263,7 @@ final class TestDummies {
             maxHealth.setBaseValue(health);
         }
         dummy.setHealth(dummy.getMaxHealth());
+        remember(dummy); // the change is not a hit
         rename(dummy, room);
     }
 

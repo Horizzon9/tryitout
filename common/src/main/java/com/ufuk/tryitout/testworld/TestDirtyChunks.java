@@ -31,13 +31,7 @@ public final class TestDirtyChunks {
     private static int quiet;
     /** Size of each slot's set when it was last written to disk. */
     private static final Map<Integer, Integer> written = new HashMap<>();
-    /** One background writer: writes happen in order, the last snapshot wins. */
-    private static final java.util.concurrent.ExecutorService WRITER =
-            java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
-                Thread thread = new Thread(runnable, "TryItOut dirty chunks");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private static final OrderedWriter WRITER = new OrderedWriter("TryItOut dirty chunks");
 
     private TestDirtyChunks() {
     }
@@ -82,7 +76,7 @@ public final class TestDirtyChunks {
         written.put(slot, set.size());
         long[] snapshot = set.toLongArray();
         java.nio.file.Path path = file(server, slot);
-        WRITER.execute(() -> {
+        WRITER.later(() -> {
             try {
                 long[] merged = snapshot;
                 java.util.Optional<long[]> old = readFile(path);
@@ -105,7 +99,7 @@ public final class TestDirtyChunks {
         });
     }
 
-    private static java.util.Optional<long[]> readFile(java.nio.file.Path path) {
+    private static java.util.Optional<long[]> readFile(java.nio.file.Path path) throws java.io.IOException {
         if (!java.nio.file.Files.exists(path)) {
             return java.util.Optional.empty();
         }
@@ -121,11 +115,15 @@ public final class TestDirtyChunks {
         if (live != null) {
             chunks.addAll(live);
         }
-        readFile(file(server, slot)).ifPresent(old -> {
-            for (long chunk : old) {
-                chunks.add(chunk);
-            }
-        });
+        try {
+            readFile(file(server, slot)).ifPresent(old -> {
+                for (long chunk : old) {
+                    chunks.add(chunk);
+                }
+            });
+        } catch (java.io.IOException e) {
+            TryItOut.LOGGER.warn("TryItOut: could not read the changed chunks of test slot {}", slot, e);
+        }
         if (room != null) {
             for (long chunk : room.getLongArray(KEY)) {
                 chunks.add(chunk);
@@ -147,7 +145,7 @@ public final class TestDirtyChunks {
             room.remove(KEY);
         }
         java.nio.file.Path path = file(level.getServer(), slot);
-        WRITER.execute(() -> { // after any write still queued
+        WRITER.later(() -> { // after any write still queued
             try {
                 java.nio.file.Files.deleteIfExists(path);
                 java.nio.file.Files.deleteIfExists(AtomicFiles.backup(path));
@@ -196,6 +194,7 @@ public final class TestDirtyChunks {
     }
 
     static void onServerStopped() {
+        WRITER.drain();
         bySlot.clear();
         lastChunk = Long.MIN_VALUE;
         written.clear();

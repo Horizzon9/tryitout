@@ -9,24 +9,37 @@ import dev.architectury.event.events.common.TickEvent;
 import net.minecraft.server.level.ServerPlayer;
 
 /** Server-side hooks of the test world. Every handler is guarded: a failure here never stops the server tick. */
-final class TestEvents {
+public final class TestEvents {
     private TestEvents() {
     }
 
     static void init() {
+        LifecycleEvent.SERVER_BEFORE_START.register(server -> TestBoundary.start());
         LifecycleEvent.SERVER_STARTED.register(server -> {
+            TestShadowData.bind(server);
+            guard("mod storage", () -> TestSwaps.bind(server));
             TestSessions.onServerStarted(server);
             TestClock.onServerStarted();
             TestRules.onServerStarted();
         });
-        LifecycleEvent.SERVER_STOPPING.register(server -> guard("stopping", TestSessions::onServerStopping));
+        LifecycleEvent.SERVER_STOPPING.register(server -> serverStopping());
         LifecycleEvent.SERVER_STOPPED.register(server -> {
             TestSessions.onServerStopped();
             TestClock.onServerStopped();
             TestDirtyChunks.onServerStopped();
             TestRules.onServerStopped();
+            TestSaves.onServerStopped();
             TestInvites.clear();
+            TestBodies.reset();
+            TestDummies.reset();
+            DamagePopups.reset();
+            TestCrashGuard.reset();
+            TestBoundary.reset(); // first: puts the real data objects back into the mods' fields
+            TestSwaps.unbind();
+            TestShadowData.unbind();
         });
+        TickEvent.SERVER_PRE.register(server -> TestBoundary.closeAll());
+        TickEvent.SERVER_POST.register(server -> guard("mod storage", () -> TestSwaps.tick(server)));
         TickEvent.SERVER_POST.register(server -> guard("clock", () -> TestClock.onServerTick(server)));
         TickEvent.SERVER_LEVEL_PRE.register(level -> {
             if (TestWorld.isTestWorld(level)) {
@@ -60,7 +73,7 @@ final class TestEvents {
                 !level.isClientSide() && TestBodies.isOrphan(entity) ? EventResult.interruptFalse() : EventResult.pass());
         dev.architectury.event.events.common.CommandRegistrationEvent.EVENT.register(
                 (dispatcher, registry, selection) -> TestInvites.register(dispatcher));
-        // Banned items (cross-dimension storage) cannot be used, banned blocks cannot be placed.
+        // Items and blocks the server admin banned (none by default) cannot be used or placed.
         dev.architectury.event.events.common.InteractionEvent.RIGHT_CLICK_ITEM.register((player, hand) -> {
             var stack = player.getItemInHand(hand);
             if (TestWorld.isTestWorld(player.level()) && TestBans.blocked(stack)) {
@@ -106,6 +119,7 @@ final class TestEvents {
             return EventResult.pass();
         });
         PlayerEvent.PLAYER_JOIN.register(player -> guard("join", () -> TestSessions.onJoin(player)));
+        PlayerEvent.PLAYER_QUIT.register(player -> guard("quit", () -> TestSessions.onQuit(player)));
         TickEvent.PLAYER_POST.register(player -> {
             if (player instanceof ServerPlayer serverPlayer) {
                 guard("tick", () -> TestSessions.onPlayerTick(serverPlayer));
@@ -125,16 +139,23 @@ final class TestEvents {
                         && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
                     return EventResult.interruptFalse();
                 }
-                TestSessions.onHurt(player);
             }
             return EventResult.pass();
         });
     }
 
+    /**
+     * Everyone goes back while the other mods still have their data. Called twice where the loader can call it before
+     * them; the second time finds nobody.
+     */
+    public static void serverStopping() {
+        guard("stopping", TestSessions::onServerStopping);
+    }
+
     private static void guard(String what, Runnable action) {
         try {
             action.run();
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             TryItOut.LOGGER.error("TryItOut: test world {} handler failed", what, e);
         }
     }

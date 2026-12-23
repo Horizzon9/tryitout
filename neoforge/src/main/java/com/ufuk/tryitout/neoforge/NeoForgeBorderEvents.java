@@ -1,10 +1,10 @@
 package com.ufuk.tryitout.neoforge;
 
 import com.ufuk.tryitout.testworld.TestBoundary;
+import com.ufuk.tryitout.testworld.TestEvents;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.server.ServerStartingEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 /**
@@ -21,7 +21,8 @@ final class NeoForgeBorderEvents {
                 event -> TestBoundary.enter(event.getLevel()));
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LevelTickEvent.Post.class,
                 event -> TestBoundary.leave(event.getLevel()));
-        NeoForge.EVENT_BUS.addListener(ServerStartingEvent.class, event -> TestBoundary.reset());
-        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> TestBoundary.reset());
+        // Before other mods let go of their data: they still hear that the players change dimension.
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ServerStoppingEvent.class,
+                event -> TestEvents.serverStopping());
     }
 }

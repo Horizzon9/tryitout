@@ -3,8 +3,6 @@ package com.ufuk.tryitout.screen;
 import com.ufuk.tryitout.TryItOutClient;
 import com.ufuk.tryitout.safety.SandboxGuard;
 import com.ufuk.tryitout.world.SandboxPlayer;
-import dev.architectury.event.CompoundEventResult;
-import dev.architectury.event.events.client.ClientGuiEvent;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import net.minecraft.client.Minecraft;
@@ -51,10 +49,6 @@ public final class SandboxMenus {
     private SandboxMenus() {
     }
 
-    public static void init() {
-        ClientGuiEvent.SET_SCREEN.register(SandboxMenus::onSetScreen);
-    }
-
     /** True while a scene GUI is open. */
     public static boolean active() {
         return session != null;
@@ -80,6 +74,11 @@ public final class SandboxMenus {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             TryItOutClient.LOGGER.warn("TryItOut: could not open the GUI of {}", provider.getDisplayName().getString(), e);
             session = null;
+            if (mc.screen != parent) {
+                mc.setScreen(parent); // the half-built GUI is up: back to the scene, which goes on
+            } else {
+                parent.resumeFromChild();
+            }
             return false;
         }
     }
@@ -194,6 +193,11 @@ public final class SandboxMenus {
         return true;
     }
 
+    /** Container screen mixin: {@code screen} closes itself. True when it was the scene's GUI (back to the scene). */
+    public static boolean closeOwn(Screen screen) {
+        return owns(screen) && closeToParent();
+    }
+
     /** Packets a scene GUI could produce; dropped while one is open. */
     public static boolean isMenuPacket(Packet<?> packet) {
         return packet instanceof ServerboundContainerClickPacket
@@ -210,13 +214,13 @@ public final class SandboxMenus {
                 || packet instanceof ServerboundCustomPayloadPacket;
     }
 
-    /** Any other screen replacing the scene GUI (server closed it, disconnect...) ends the session for good. */
-    private static CompoundEventResult<Screen> onSetScreen(Screen next) {
-        Session current = session;
-        if (current != null && next != current.screen() && next != current.parent()) {
-            session = null;
-            current.parent().disposeSuspended();
-        }
-        return CompoundEventResult.pass();
+    /** True for the open scene GUI itself (it comes back when JEI's recipes, opened over it, close). */
+    static boolean owns(Screen screen) {
+        return session != null && session.screen() == screen;
+    }
+
+    /** There is no way back to the scene: its GUI ends with it. */
+    static void forget() {
+        session = null;
     }
 }

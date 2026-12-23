@@ -98,6 +98,12 @@ public final class TestCrashGuard {
         }
     }
 
+    /** Server stopped: old errors do not count against the next world (its clock starts elsewhere). */
+    static void reset() {
+        recentErrors.clear();
+        slowTicks = 0;
+    }
+
     static void levelTickStart(ServerLevel level) {
         tickStart = System.nanoTime();
     }

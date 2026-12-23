@@ -1,23 +1,32 @@
 package com.ufuk.tryitout.testworld;
 
-import com.ufuk.tryitout.TryItOut;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.level.GameType;
 
 /**
  * The player's body left in the real world while they are in the test world: an armour stand wearing their
@@ -53,6 +62,7 @@ final class TestBodies {
         stand.setYHeadRot(session.yaw());
         ((com.ufuk.tryitout.mixin.ArmorStandAccessor) stand).tryitout$setDisabledSlots(ALL_SLOTS_DISABLED);
         stand.setShowArms(true);
+        stand.setNoGravity(true); // it stays where the player stood, also in mid-air
         ItemStack head = new ItemStack(Items.PLAYER_HEAD);
         head.set(DataComponents.PROFILE, new ResolvableProfile(player.getGameProfile()));
         stand.setItemSlot(EquipmentSlot.HEAD, head);
@@ -105,33 +115,120 @@ final class TestBodies {
         if (!isBody(entity)) {
             return false;
         }
-        for (String tag : entity.getTags()) {
-            if (tag.startsWith(OWNER_TAG)) {
-                try {
-                    return !TestSessions.ownsBody(UUID.fromString(tag.substring(OWNER_TAG.length())), entity.getUUID());
-                } catch (IllegalArgumentException e) {
-                    return true;
-                }
-            }
-        }
-        return true;
+        UUID owner = ownerOf(entity);
+        return owner == null || !TestSessions.ownsBody(owner, entity.getUUID());
     }
 
-    /** Damage to a body: taken from the real profile's health; the stand itself never breaks. */
+    /** Ticks between two hits that count, as for a living player. */
+    private static final int HIT_COOLDOWN = 10;
+
+    /**
+     * Damage to a body: taken from the real profile's health the way the player standing there would have lost it
+     * (game mode, PvP setting, fire resistance, armour, protection, resistance). The stand itself never breaks.
+     */
     static void hurt(ArmorStand stand, DamageSource source, float amount) {
-        if (amount <= 0.0F || stand.isInvulnerableTo(source) && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+        UUID owner = ownerOf(stand);
+        CompoundTag real = owner == null ? null : TestSessions.realOf(owner);
+        if (real == null || amount <= 0.0F || !(stand.level() instanceof ServerLevel level)
+                || ignores(stand, level, real, source)) {
             return;
         }
-        for (String tag : stand.getTags()) {
+        if (stand.invulnerableTime > 0 && !source.is(DamageTypeTags.BYPASSES_COOLDOWN)) {
+            return;
+        }
+        stand.invulnerableTime = HIT_COOLDOWN;
+        float left = afterProtection(level, real, source, amount);
+        if (left > 0.0F) {
+            TestSessions.bodyHurt(level.getServer(), owner, left);
+        }
+    }
+
+    private static UUID ownerOf(Entity body) {
+        for (String tag : body.getTags()) {
             if (tag.startsWith(OWNER_TAG)) {
                 try {
-                    TestSessions.bodyHurt(stand.getServer(), UUID.fromString(tag.substring(OWNER_TAG.length())), amount);
-                } catch (IllegalArgumentException | NullPointerException e) {
-                    TryItOut.LOGGER.warn("TryItOut: body damage could not be applied", e);
+                    return UUID.fromString(tag.substring(OWNER_TAG.length()));
+                } catch (IllegalArgumentException e) {
+                    return null;
                 }
-                return;
             }
         }
+        return null;
+    }
+
+    private static boolean ignores(ArmorStand stand, ServerLevel level, CompoundTag real, DamageSource source) {
+        if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            return false;
+        }
+        GameType mode = GameType.byId(real.getInt("playerGameType"));
+        return mode == GameType.CREATIVE || mode == GameType.SPECTATOR
+                || real.getCompound("abilities").getBoolean("invulnerable")
+                || stand.isInvulnerableTo(source)
+                || source.getEntity() instanceof Player && !level.getServer().isPvpAllowed()
+                || source.scalesWithDifficulty() && level.getDifficulty() == Difficulty.PEACEFUL
+                || source.is(DamageTypeTags.IS_FIRE) && effect(real, "minecraft:fire_resistance") >= 0;
+    }
+
+    private static float afterProtection(ServerLevel level, CompoundTag real, DamageSource source, float amount) {
+        ArmorStand wearer = EntityType.ARMOR_STAND.create(level); // never added: only wears the real armour
+        if (wearer == null) {
+            return amount;
+        }
+        float[] armour = new float[2];
+        for (Tag entry : real.getList("Inventory", Tag.TAG_COMPOUND)) {
+            CompoundTag item = (CompoundTag) entry;
+            EquipmentSlot slot = armourSlot(item.getByte("Slot") & 255);
+            if (slot == null) {
+                continue;
+            }
+            ItemStack stack = ItemStack.parse(level.registryAccess(), item).orElse(ItemStack.EMPTY);
+            wearer.setItemSlot(slot, stack);
+            stack.forEachModifier(slot, (attribute, modifier) -> {
+                if (modifier.operation() == AttributeModifier.Operation.ADD_VALUE) {
+                    armour[0] += attribute.is(Attributes.ARMOR) ? (float) modifier.amount() : 0.0F;
+                    armour[1] += attribute.is(Attributes.ARMOR_TOUGHNESS) ? (float) modifier.amount() : 0.0F;
+                }
+            });
+        }
+        float left = amount;
+        if (!source.is(DamageTypeTags.BYPASSES_ARMOR)) {
+            left = CombatRules.getDamageAfterAbsorb(wearer, left, source, armour[0], armour[1]);
+        }
+        if (source.is(DamageTypeTags.BYPASSES_EFFECTS)) {
+            return left;
+        }
+        if (!source.is(DamageTypeTags.BYPASSES_RESISTANCE)) {
+            left *= Math.max(0, 25 - (effect(real, "minecraft:resistance") + 1) * 5) / 25.0F;
+        }
+        return source.is(DamageTypeTags.BYPASSES_ENCHANTMENTS) ? left : CombatRules.getDamageAfterMagicAbsorb(left,
+                EnchantmentHelper.getDamageProtection(level, wearer, source));
+    }
+
+    /** Slot numbers of worn armour in a saved player inventory. */
+    private static EquipmentSlot armourSlot(int slot) {
+        return switch (slot) {
+            case 100 -> EquipmentSlot.FEET;
+            case 101 -> EquipmentSlot.LEGS;
+            case 102 -> EquipmentSlot.CHEST;
+            case 103 -> EquipmentSlot.HEAD;
+            default -> null;
+        };
+    }
+
+    /** Amplifier of a saved effect, -1 when the player does not have it. */
+    private static int effect(CompoundTag real, String id) {
+        for (Tag entry : real.getList("active_effects", Tag.TAG_COMPOUND)) {
+            CompoundTag effect = (CompoundTag) entry;
+            if (id.equals(effect.getString("id"))) {
+                return effect.getByte("amplifier") & 255;
+            }
+        }
+        return -1;
+    }
+
+    /** Server stopped: bodies still waiting are recognised as orphans when their chunk loads. */
+    static void reset() {
+        pendingRemoval.clear();
     }
 
     static Component hurtMessage(float amount, float health) {

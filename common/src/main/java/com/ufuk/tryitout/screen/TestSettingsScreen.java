@@ -31,8 +31,7 @@ public final class TestSettingsScreen extends Screen {
     private static final String[] TIME_KEYS = {"day", "dusk", "night", "midnight", "cycle"};
     private static final String[] WEATHER_KEYS = {"clear", "rain", "thunder"};
     private static final String[] MODE_KEYS = {"survival", "creative", "adventure", "spectator"};
-    private static final int GAP = 6;
-    private static final int CARD_HEAD = 19;
+    private static final int MIN_ROW = 12;
 
     private record Card(Component title, int x, int y, int w, int h) {
     }
@@ -45,6 +44,10 @@ public final class TestSettingsScreen extends Screen {
     private int panelW;
     private int panelH;
     private int rowH;
+    /** Space between cards, above and below a card's rows; smaller in a small window (the game's default one). */
+    private int gap;
+    private int cardHead;
+    private int cardPad;
     /** Health and "when it dies" only matter while dummies can die. */
     private SettingRow[] dummyOptions = new SettingRow[0];
     @Nullable
@@ -61,38 +64,54 @@ public final class TestSettingsScreen extends Screen {
     @Override
     protected void init() {
         cards.clear();
+        gap = 6;
+        cardHead = 19;
+        cardPad = 4;
         // Three columns when there is room (short screen), two otherwise.
         boolean three = width - 16 >= 450;
         panelW = Math.min(width - 16, three ? 600 : 470);
         panelX = (width - panelW) / 2;
         int columns = three ? 3 : 2;
-        int colW = (panelW - GAP * (columns + 1)) / columns;
-        int[] colX = new int[columns];
-        for (int i = 0; i < columns; i++) {
-            colX[i] = panelX + GAP + i * (colW + GAP);
-        }
         // Tallest column: three columns 8 rows / 2 cards, two columns 11 rows / 3 cards.
         int tallestRows = three ? 8 : 11;
         // (the Room card has 5 rows now: three columns -> Room + Blocks = 8 as well)
         int tallestCards = three ? 2 : 3;
-        int available = height - 8 - 22 - (20 + GAP * 2) - 8;
-        rowH = Math.max(12, Math.min(18, (available - tallestCards * (CARD_HEAD + GAP + 4)) / tallestRows));
-        int top = 8 + 22;
-        panelY = 8;
+        int margin = 8;
+        int titleH = 22;
+        int barH = 20;
+        int available = height - margin - titleH - (barH + gap * 2) - 8;
+        if ((available - tallestCards * (cardHead + gap + cardPad)) / tallestRows < MIN_ROW) {
+            // The action bar would end up below the window: same rows, tighter spacing.
+            margin = 2;
+            titleH = 16;
+            barH = 16;
+            gap = 3;
+            cardHead = 16;
+            cardPad = 2;
+            available = height - margin - titleH - (barH + gap) - 2;
+        }
+        rowH = Math.clamp((available - tallestCards * (cardHead + gap + cardPad)) / tallestRows, 10, 18);
+        int colW = (panelW - gap * (columns + 1)) / columns;
+        int[] colX = new int[columns];
+        for (int i = 0; i < columns; i++) {
+            colX[i] = panelX + gap + i * (colW + gap);
+        }
+        int top = margin + titleH;
+        panelY = margin;
         // Card order: Room, Blocks | Display, World | Rules, Dummy  (two columns: Room, Blocks, Display | World, Rules, Dummy)
         int[] colY = new int[columns];
         java.util.Arrays.fill(colY, top);
 
         int c = 0;
-        colY[c] = roomCard(colX[c], colY[c], colW) + GAP;
-        colY[c] = blocksCard(colX[c], colY[c], colW) + GAP;
+        colY[c] = roomCard(colX[c], colY[c], colW) + gap;
+        colY[c] = blocksCard(colX[c], colY[c], colW) + gap;
         c = three ? 1 : 0;
-        colY[c] = displayCard(colX[c], colY[c], colW) + GAP;
+        colY[c] = displayCard(colX[c], colY[c], colW) + gap;
         c = 1;
-        colY[c] = worldCard(colX[c], colY[c], colW) + GAP;
+        colY[c] = worldCard(colX[c], colY[c], colW) + gap;
         c = three ? 2 : 1;
-        colY[c] = rulesCard(colX[c], colY[c], colW) + GAP;
-        colY[c] = dummyCard(colX[c], colY[c], colW) + GAP;
+        colY[c] = rulesCard(colX[c], colY[c], colW) + gap;
+        colY[c] = dummyCard(colX[c], colY[c], colW) + gap;
         int contentBottom = 0;
         for (int y : colY) {
             contentBottom = Math.max(contentBottom, y);
@@ -100,35 +119,35 @@ public final class TestSettingsScreen extends Screen {
 
         // ---- one action bar: save, materials, invite, reset | leave, close ----
         int barY = contentBottom;
-        int innerW = panelW - GAP * 2;
+        int innerW = panelW - gap * 2;
         int bw = (innerW - 5 * 4) / 6;
-        int bx = panelX + GAP;
+        int bx = panelX + gap;
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_save.save"),
                         b -> minecraft.setScreen(new TestSaveScreen(this, false)))
-                .bounds(bx, barY, bw, 20).style(FlatButton.Style.ACCENT)
+                .bounds(bx, barY, bw, barH).style(FlatButton.Style.ACCENT)
                 .tooltip(Component.translatable("tryitout.test_settings.save.tip")).build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_settings.materials"),
-                b -> TestClient.request(TestActionPayload.Action.MATERIALS, "")).bounds(bx + (bw + 4), barY, bw, 20).build());
+                b -> TestClient.request(TestActionPayload.Action.MATERIALS, "")).bounds(bx + (bw + 4), barY, bw, barH).build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_settings.invite"),
-                b -> minecraft.setScreen(new TestInviteScreen(this))).bounds(bx + 2 * (bw + 4), barY, bw, 20).build());
+                b -> minecraft.setScreen(new TestInviteScreen(this))).bounds(bx + 2 * (bw + 4), barY, bw, barH).build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_settings.reset"),
                         b -> minecraft.setScreen(new ConfirmDialogScreen(this, this,
                                 Component.translatable("tryitout.test_settings.reset"),
                                 Component.translatable("tryitout.test_settings.reset.confirm"),
                                 () -> TestClient.request(TestActionPayload.Action.RESET, ""))))
-                .bounds(bx + 3 * (bw + 4), barY, bw, 20)
+                .bounds(bx + 3 * (bw + 4), barY, bw, barH)
                 .tooltip(Component.translatable("tryitout.test_settings.reset.tip")).build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.button.test_exit"),
-                b -> TestClient.requestExit(null)).bounds(bx + 4 * (bw + 4), barY, bw, 20).style(FlatButton.Style.DANGER)
+                b -> TestClient.requestExit(null)).bounds(bx + 4 * (bw + 4), barY, bw, barH).style(FlatButton.Style.DANGER)
                 .build());
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_settings.close"),
-                b -> onClose()).bounds(bx + 5 * (bw + 4), barY, bw, 20).build());
-        panelH = barY + 20 + GAP - panelY;
+                b -> onClose()).bounds(bx + 5 * (bw + 4), barY, bw, barH).build());
+        panelH = barY + barH + gap - panelY;
     }
 
     private int roomCard(int x, int y, int colW) {
         y = card(x, y, colW, 5, "tryitout.test_settings.card.room");
-        int ry = y - 5 * rowH - 4;
+        int ry = y - 5 * rowH - cardPad;
         addRenderableWidget(SettingRow.dropdown(x + 2, ry, colW - 4, rowH,
                 () -> Component.translatable("tryitout.test_settings.size"),
                 TestSettingsScreen::sizeOptions,
@@ -164,7 +183,7 @@ public final class TestSettingsScreen extends Screen {
 
     private int blocksCard(int x, int y, int colW) {
         y = card(x, y, colW, 3, "tryitout.test_settings.card.blocks");
-        int ry = y - 3 * rowH - 4;
+        int ry = y - 3 * rowH - cardPad;
         blockRow(x + 2, ry, colW - 4, "floor", TestActionPayload.Action.SET_FLOOR);
         blockRow(x + 2, ry + rowH, colW - 4, "wall", TestActionPayload.Action.SET_WALL);
         blockRow(x + 2, ry + 2 * rowH, colW - 4, "ceiling", TestActionPayload.Action.SET_CEILING);
@@ -173,7 +192,7 @@ public final class TestSettingsScreen extends Screen {
 
     private int displayCard(int x, int y, int colW) {
         y = card(x, y, colW, 3, "tryitout.test_settings.card.display");
-        int ry = y - 3 * rowH - 4;
+        int ry = y - 3 * rowH - cardPad;
         addRenderableWidget(SettingRow.toggle(x + 2, ry, colW - 4, rowH,
                 () -> Component.translatable("tryitout.test_settings.light"),
                 TestClient::showLight, TestClient::toggleLight));
@@ -192,7 +211,7 @@ public final class TestSettingsScreen extends Screen {
 
     private int worldCard(int x, int y, int colW) {
         y = card(x, y, colW, 3, "tryitout.test_settings.card.world");
-        int ry = y - 3 * rowH - 4;
+        int ry = y - 3 * rowH - cardPad;
         addRenderableWidget(SettingRow.dropdown(x + 2, ry, colW - 4, rowH,
                 () -> Component.translatable("tryitout.test_settings.time.name"),
                 () -> labels("tryitout.test_settings.time.", TIME_KEYS), () -> current().time(),
@@ -210,7 +229,7 @@ public final class TestSettingsScreen extends Screen {
 
     private int rulesCard(int x, int y, int colW) {
         y = card(x, y, colW, 5, "tryitout.test_settings.card.rules");
-        int ry = y - 5 * rowH - 4;
+        int ry = y - 5 * rowH - cardPad;
         flag(x + 2, ry, colW - 4, "tryitout.test_settings.mob_spawning", TestSettingsPayload.MOB_SPAWNING);
         flag(x + 2, ry + rowH, colW - 4, "tryitout.test_settings.fire_spread", TestSettingsPayload.FIRE_SPREAD);
         flag(x + 2, ry + 2 * rowH, colW - 4, "tryitout.test_settings.random_ticks", TestSettingsPayload.RANDOM_TICKS);
@@ -226,7 +245,7 @@ public final class TestSettingsScreen extends Screen {
 
     private int dummyCard(int x, int y, int colW) {
         y = card(x, y, colW, 3, "tryitout.test_settings.card.dummy");
-        int ry = y - 3 * rowH - 4;
+        int ry = y - 3 * rowH - cardPad;
         int dw = (colW - 4 - 4) / 2;
         addRenderableWidget(FlatButton.flat(Component.translatable("tryitout.test_settings.dummy_add"),
                         b -> TestClient.request(TestActionPayload.Action.DUMMY_ADD, ""))
@@ -273,7 +292,7 @@ public final class TestSettingsScreen extends Screen {
 
     /** Adds a card with {@code rows} rows at (x, y); returns the y just below it. */
     private int card(int x, int y, int w, int rows, String titleKey) {
-        int h = CARD_HEAD + rows * rowH + 4;
+        int h = cardHead + rows * rowH + cardPad;
         cards.add(new Card(Component.translatable(titleKey), x, y, w, h));
         return y + h;
     }
@@ -393,18 +412,22 @@ public final class TestSettingsScreen extends Screen {
         }
     }
 
+    private int titleY() {
+        return panelY + (gap < 6 ? 5 : 8);
+    }
+
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         UiTheme.panel(graphics, panelX, panelY, panelW, panelH);
-        graphics.drawString(font, title, panelX + GAP + 2, panelY + 8, UiTheme.TEXT, true);
+        graphics.drawString(font, title, panelX + gap + 2, titleY(), UiTheme.TEXT, true);
         Component shared = Component.translatable("tryitout.test_settings.shared");
         boolean fits = font.width(title) + font.width(shared) + 24 <= panelW;
         if (fits) {
-            graphics.drawString(font, shared, panelX + panelW - GAP - 2 - font.width(shared), panelY + 8, UiTheme.MUTED,
+            graphics.drawString(font, shared, panelX + panelW - gap - 2 - font.width(shared), titleY(), UiTheme.MUTED,
                     false);
         } else {
-            UiTheme.icon(graphics, "info", panelX + panelW - GAP - 10, panelY + 8, 8);
+            UiTheme.icon(graphics, "info", panelX + panelW - gap - 10, titleY(), 8);
         }
         for (Card card : cards) {
             UiTheme.card(graphics, font, card.title(), card.x(), card.y(), card.w(), card.h());
@@ -420,8 +443,8 @@ public final class TestSettingsScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         Component shared = Component.translatable("tryitout.test_settings.shared");
         if (font.width(title) + font.width(shared) + 24 > panelW) {
-            int x = panelX + panelW - GAP - 10;
-            if (mouseX >= x - 2 && mouseX <= x + 10 && mouseY >= panelY + 6 && mouseY <= panelY + 17) {
+            int x = panelX + panelW - gap - 10;
+            if (mouseX >= x - 2 && mouseX <= x + 10 && mouseY >= titleY() - 2 && mouseY <= titleY() + 9) {
                 graphics.renderTooltip(font, font.split(shared, 200), mouseX, mouseY);
             }
         }
